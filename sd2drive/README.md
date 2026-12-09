@@ -29,8 +29,8 @@ PRIVATE/AVCHD/BDMV/STREAM/00000.MTS →   2026/10/_카메라없음/00000.MTS
 Raspberry Pi OS 32-bit(Bookworm/Trixie), armhf 기준입니다.
 
 ```sh
-git clone --recursive https://github.com/seoeungyul/sd2drive
-cd sd2drive/sd2drive
+git clone --recursive https://github.com/seoeungyul/Canister
+cd Canister/sd2drive
 sudo ./install.sh          # 다시 실행하면 업데이트
 ```
 

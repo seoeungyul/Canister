@@ -1,6 +1,6 @@
-# sd2drive — SD 카드를 꽂으면 Google Drive로
+# Canister — SD 카드를 꽂으면 Google Drive로
 
-> 프로젝트 이름은 아직 정하는 중이다. 정해지기 전까지는 `sd2drive`라고 부른다.
+> 내부 이름(서비스, 패키지, 명령어)은 `sd2drive`다.
 
 카메라 SD 카드를 라즈베리파이의 카드 리더에 꽂으면 사진과 영상을 **`연도/월/카메라` 폴더로 정리해서 Google Drive에 올린다.**
 진행 상황 확인과 조작은 같은 와이파이에 있는 Android 앱으로 한다. Pi에는 화면도 키보드도 없다.
@@ -69,8 +69,8 @@
 
 1. **Pi에 설치**
    ```sh
-   git clone --recursive https://github.com/seoeungyul/sd2drive
-   cd sd2drive/sd2drive
+   git clone --recursive https://github.com/seoeungyul/Canister
+   cd Canister/sd2drive
    sudo ./install.sh          # 다시 실행하면 업데이트
    ```
    자세한 내용(Drive 연결, 파일 위치, 설정): [`sd2drive/README.md`](sd2drive/README.md)
