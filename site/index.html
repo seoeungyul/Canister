@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canister — SD 카드를 꽂으면 Google Drive로</title>
+<meta name="description" content="카메라 SD 카드를 라즈베리파이에 꽂으면 사진과 영상을 연도/월/카메라 폴더로 정리해 Google Drive에 올려요. 진행 확인과 카드 정리는 Android 앱으로.">
+<meta name="theme-color" content="#F4FBFA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1515" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Canister — SD 카드를 꽂으면 Google Drive로">
+<meta property="og:description" content="카드를 꽂으면 라즈베리파이가 사진·영상을 정리해 Drive에 올려요. 백업이 확인된 뒤에만 카드를 지워요.">
+<meta property="og:url" content="https://app.seo1.dev/Canister/">
+<meta property="og:locale" content="ko_KR">
+<link rel="canonical" href="https://app.seo1.dev/Canister/">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=arrow_forward,build,check_circle,cloud,cloud_upload,code,content_copy,developer_board,done,expand_more,folder_open,memory,pause,phone_android,play_arrow,progress_activity,radio_button_unchecked,sd_card,shield,thermostat&display=block">
+<link rel="stylesheet" href="site.css?v=3">
+</head>
+<body>
+
+<header class="app-bar" id="bar">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="icon.svg" alt="" width="32" height="32">Canister</a>
+    <nav aria-label="페이지 안에서 이동">
+      <a class="link" href="#how">동작</a>
+      <a class="link" href="#drive">Drive 폴더</a>
+      <a class="link" href="#safety">안전</a>
+      <a class="link" href="#faq">자주 묻는 질문</a>
+      <a class="btn btn-filled" href="https://github.com/seoeungyul/Canister" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <div class="hero-grid">
+        <div>
+          <h1 class="display">카드를 꽂으면,<br>Drive에 정리돼서<br>올라가요.</h1>
+          <p class="body-large">Canister는 카메라 SD 카드를 라즈베리파이에 꽂기만 하면 사진과 영상을 <b>연도/월/카메라</b> 폴더로 나눠 Google Drive에 올려요. Pi에는 화면도 키보드도 없어요. 진행 상황은 같은 와이파이의 Android 앱에서 보고, 원본 삭제와 포맷도 앱에서 해요.</p>
+          <div class="actions">
+            <a class="btn btn-filled btn-large" href="https://github.com/seoeungyul/Canister" target="_blank" rel="noopener"><span class="icon" aria-hidden="true">code</span>GitHub에서 보기</a>
+            <a class="btn btn-tonal btn-large" href="#start">설치 방법</a>
+          </div>
+          <p class="needs"><span class="icon" aria-hidden="true">build</span>준비물: Raspberry Pi, USB 카드 리더, Google 계정, Android 폰. 직접 설치하는 오픈소스라 Pi 설치와 앱 빌드는 손수 해야 해요.</p>
+          <nav class="jump" aria-label="페이지 안에서 이동"><a href="#how">동작</a><a href="#drive">Drive 폴더</a><a href="#safety">안전</a><a href="#faq">질문</a></nav>
+        </div>
+
+        <!-- 스크립트가 꽂기 → 올리기 → 확인 순서로 돌린다. 스크립트가 꺼져 있으면 아래 '올리는 중' 화면이 그대로 보인다. -->
+        <div class="stand">
+          <div class="dash" id="dash" data-tone="safe" style="--fill:1" aria-hidden="true">
+            <div class="dash-top"><i class="dot"></i><b>raspberry-pi</b><span id="dDate"></span><span class="clock" id="dClock"></span></div>
+            <div class="field">
+              <i class="fill"></i>
+              <span class="status"><span class="icon" id="dIcon">check_circle</span><span id="dStatus">SONY ILCE-7M2 카드</span></span>
+              <p class="big" id="dBig">카드 빼도 돼요</p>
+              <p class="sub" id="dSub">421개 모두 Drive에 있어요</p>
+              <ul class="steps-mini" id="dSteps">
+                <li class="done"><span class="icon">check_circle</span>원본 업로드<em>412 / 412</em></li>
+                <li class="done"><span class="icon">check_circle</span>확인용 JPG<em>380 / 380</em></li>
+                <li class="done"><span class="icon">check_circle</span>백업 확인<em>421 / 421</em></li>
+              </ul>
+              <div class="meter"><span id="dCount"></span><span id="dSpeed"></span></div>
+            </div>
+            <div class="health"><span><span class="icon">thermostat</span>54°C</span><span><span class="icon">memory</span>메모리 38%</span><span><span class="icon">cloud</span>Drive 정상</span></div>
+          </div>
+          <p class="sr-only">앱 대시보드 모드 예시: 업로드 진행률을 보여 주다가, Drive 백업 확인이 끝나면 크게 "카드 빼도 돼요"라고 알려 줘요.</p>
+          <div class="demo-foot">
+            <p class="caption">앱의 대시보드 모드를 본뜬 예시예요. 숫자는 시연용이에요.</p>
+            <button class="icon-btn" id="dPause" type="button" aria-pressed="false" aria-label="예시 멈추기" hidden><span class="icon" aria-hidden="true">pause</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="section" id="how">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 class="headline">컴퓨터를 켜지 않아도 돼요</h2>
+        <p class="body-large">찍고 돌아와서 카드를 리더에 꽂아 두면 끝이에요. 정리와 업로드는 Pi가 하고, 앱은 지켜보거나 필요할 때만 눌러요.</p>
+      </div>
+
+      <div class="feature">
+        <div>
+          <div class="feature-title"><span class="icon" aria-hidden="true">sd_card</span><h3 class="title">꽂으면 시작</h3></div>
+          <ul class="list">
+            <li>카드를 감지하면 <b>읽기 전용</b>으로 열고, 무엇을 어디에 올릴지 계획을 세워요</li>
+            <li>앱의 업로드 미리보기에서 개수, 용량, 폴더, 이미 Drive에 있는 파일을 보고 시작해요</li>
+            <li>자동 시작을 켜 두면 미리보기 없이 바로 올려요</li>
+            <li>앱을 닫아도 업로드는 Pi에서 계속돼요</li>
+          </ul>
+        </div>
+        <div class="flow" aria-label="카메라 SD 카드에서 USB 카드 리더, Raspberry Pi를 거쳐 Google Drive로">
+          <div class="node"><span class="icon" aria-hidden="true">sd_card</span><b>SD 카드</b><span>USB 카드 리더</span></div>
+          <span class="icon" aria-hidden="true">arrow_forward</span>
+          <div class="node"><span class="icon" aria-hidden="true">developer_board</span><b>Raspberry Pi</b><span>Canister 서비스</span></div>
+          <span class="icon" aria-hidden="true">arrow_forward</span>
+          <div class="node"><span class="icon" aria-hidden="true">cloud_upload</span><b>Google Drive</b><span>rclone으로 업로드</span></div>
+        </div>
+      </div>
+
+      <div class="feature">
+        <div>
+          <div class="feature-title"><span class="icon" aria-hidden="true">phone_android</span><h3 class="title">Android 앱</h3></div>
+          <p class="lede">폰으로는 올릴 것을 확인하고 카드를 정리해요. 책상 위에 남는 폰이나 태블릿이 있으면 대시보드로 세워 두고, 카드를 빼도 되는지 멀리서 봐요.</p>
+          <ul class="list">
+            <li><b>이력</b> · 지난 업로드와 파일별 결과, 실패한 파일만 다시 올리기</li>
+            <li><b>설정</b> · 정리 규칙, Drive 연결, Pi 온도와 전원, 로그</li>
+            <li>Pi와는 QR 한 번으로 연결해요</li>
+          </ul>
+        </div>
+        <div class="shots-box">
+          <div class="shots">
+            <figure><img src="img/home.webp" width="540" height="1200" loading="lazy" alt="홈 화면: 맨 위에 지금 상태와 '카드 빼도 돼요' 같은 답, 아래에 꽂힌 카드와 Drive 백업 상태"><figcaption>홈</figcaption></figure>
+            <figure><img src="img/preview.webp" width="540" height="1200" loading="lazy" alt="업로드 미리보기: 사진·영상 선택, 올릴 개수와 용량, 폴더별 개수"><figcaption>업로드 미리보기</figcaption></figure>
+            <figure><img src="img/tools.webp" width="540" height="1200" loading="lazy" alt="카드 도구: 백업 상태, 원본 삭제, 소니 이미지 DB, 포맷"><figcaption>카드 도구</figcaption></figure>
+          </div>
+          <p class="caption">데모 모드 화면이에요. 카드와 숫자는 예시예요.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="drive">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 class="headline">Drive에는 이렇게 쌓여요</h2>
+        <p class="body-large">폴더 규칙은 <a href="https://github.com/seoeungyul/epc" target="_blank" rel="noopener">epc</a>를 따라요. 촬영 날짜는 EXIF, 파일 이름, 수정 시각 순서로 찾아요. 위치는 설정에서 바꿀 수 있고, 아래는 예시예요.</p>
+      </div>
+      <div class="feature">
+        <div>
+          <div class="feature-title"><span class="icon" aria-hidden="true">folder_open</span><h3 class="title">겹치지 않게</h3></div>
+          <ul class="list">
+            <li>내용(md5)이 같은 파일이 이미 있으면 건너뛰어요</li>
+            <li>이름만 같고 내용이 다르면 <code>_1</code>을 붙여요</li>
+            <li>Drive에서 ARW는 열기 느려서, RAW에 들어 있는 미리보기 JPG를 화질 손실 없이 꺼내 따로 올려요</li>
+            <li>날짜를 못 찾은 파일은 <code>_날짜없음</code>으로 가요</li>
+          </ul>
+        </div>
+<pre class="tree mono"><span class="d">Photo/</span>
+├─ <span class="d">1차정리/2026/12/SONY ILCE-7M2/</span>   <span class="c">원본</span>
+│    DSC01234.ARW
+│    DSC01234.JPG
+│    C0012.MP4
+│    C0012M01.XML
+├─ <span class="d">jpg/2026/12/SONY ILCE-7M2/</span>       <span class="c">RAW 미리보기</span>
+│    DSC01234.JPG
+└─ <span class="d">sd2drive/</span>                        <span class="c">소니 이미지 DB 백업</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="safety">
+    <div class="wrap">
+      <div class="safety">
+        <div class="section-head">
+          <div class="feature-title"><span class="icon" aria-hidden="true">shield</span><h2 class="headline">카드는 함부로 건드리지 않아요</h2></div>
+          <p class="body-large">사진 원본이 들어 있는 카드니까요. 카드에 쓰는 작업은 포맷, 원본 삭제, 소니 DB 삭제와 되돌리기 네 가지뿐이고, 어떤 설정으로도 자동으로 돌지 않아요.</p>
+        </div>
+        <ul class="rules">
+          <li><b>업로드는 읽기만 해요</b>카드를 읽기 전용으로 열어서, 올리는 동안에는 아무것도 쓰지 않아요.</li>
+          <li><b>포맷은 전부 백업됐을 때만</b>카드의 모든 파일이 같은 md5로 Drive에 있어야 포맷 버튼이 열려요. 아니면 [먼저 업로드하기]만 보여요.</li>
+          <li><b>원본 삭제는 확인된 파일만</b>Drive 백업이 확인된 파일만 지워요. 확인 → 한 번 더 확인, 두 번 눌러야 실행돼요.</li>
+          <li><b>소니 DB는 먼저 백업</b>삭제, 되돌리기, 포맷 전에 소니 이미지 DB를 Pi와 Drive에 자동으로 백업해요.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="start">
+    <div class="wrap">
+      <div class="start">
+        <h2 class="headline">시작하기</h2>
+        <p class="needs-start">준비물: Raspberry Pi(3B+에서 개발·검증), USB 카드 리더, Google 계정, Android 8.0 이상 기기</p>
+        <ol class="steps">
+          <li>Pi에서 저장소를 받아 설치해요. 다시 실행하면 업데이트돼요.
+            <div class="code"><pre class="mono" id="cmd">git clone --recursive https://github.com/seoeungyul/Canister
+cd Canister/sd2drive
+sudo ./install.sh</pre><button class="icon-btn copy" type="button" data-copy="cmd" aria-label="명령어 복사"><span class="icon" aria-hidden="true">content_copy</span></button></div>
+          </li>
+          <li>Google Cloud에서 Drive용 OAuth client를 만들고 <b>Production</b>으로 둬요. Testing으로 두면 7일마다 연결이 끊겨요.</li>
+          <li>앱은 <a href="https://github.com/seoeungyul/Canister/tree/main/sd2drive-app" target="_blank" rel="noopener">sd2drive-app</a>을 보고 직접 빌드해요. 서명 키도 직접 만들어요.</li>
+          <li>Pi에서 <code>sudo sd2drive-pair</code>로 QR을 띄우고 앱에서 스캔해요.</li>
+          <li>앱의 설정 → Drive에서 <code>rclone authorize "drive"</code> 결과를 붙여 넣어요.</li>
+        </ol>
+        <p>자세한 설치 안내는 <a href="https://github.com/seoeungyul/Canister/blob/main/sd2drive/README.md" target="_blank" rel="noopener">sd2drive/README.md</a>에 있어요.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="faq">
+    <div class="wrap faq">
+      <div class="section-head"><h2 class="headline">자주 묻는 질문</h2></div>
+      <details>
+        <summary>소니 카메라가 아니어도 되나요?<span class="icon" aria-hidden="true">expand_more</span></summary>
+        <div class="answer"><p>사진·영상 파일이면 날짜와 카메라 정보로 정리해요. 다만 개발과 실사용은 소니 카메라(ILCE-7M2, ILCE-5100, ILCE-5000) 카드 위주로 해서, 다른 회사 카메라의 폴더 구조는 덜 검증됐어요.</p></div>
+      </details>
+      <details>
+        <summary>Drive 연결이 일주일마다 끊겨요<span class="icon" aria-hidden="true">expand_more</span></summary>
+        <div class="answer"><p>직접 만든 Google Cloud OAuth client가 <b>Testing</b> 상태면 토큰이 7일마다 만료돼요. 오래 쓰려면 <b>Production</b>으로 바꿔 주세요.</p></div>
+      </details>
+      <details>
+        <summary>Pi가 뜨거워요<span class="icon" aria-hidden="true">expand_more</span></summary>
+        <div class="answer"><p>Pi 3B+는 업로드 중에 60°C 근처까지 올라서 클럭이 조금 내려갈 수 있어요. 방열판을 붙이는 걸 권해요. 온도는 앱의 시스템 화면과 대시보드에서 볼 수 있어요.</p></div>
+      </details>
+      <details>
+        <summary>같은 카드를 다시 꽂으면 어떻게 되나요?<span class="icon" aria-hidden="true">expand_more</span></summary>
+        <div class="answer"><p>이미 Drive에 같은 내용으로 있는 파일은 건너뛰고 새 파일만 올려요. 카드는 볼륨 ID로 구분하고, 일련번호가 0으로 포맷된 exFAT 카드는 카드 구조로 만든 지문으로 구분해요.</p></div>
+      </details>
+      <details>
+        <summary>iPhone 앱도 있나요?<span class="icon" aria-hidden="true">expand_more</span></summary>
+        <div class="answer"><p>아직 없어요. 앱은 Android만 있어요.</p></div>
+      </details>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="end">
+        <p class="title">카드 한 장으로 시작해 보세요</p>
+        <a class="btn btn-filled btn-large" href="https://github.com/seoeungyul/Canister" target="_blank" rel="noopener"><span class="icon" aria-hidden="true">code</span>GitHub에서 설치 안내 보기</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <div class="row">
+      <span>© 2026 seo1.dev, Canister</span>
+      <nav aria-label="링크">
+        <a href="https://github.com/seoeungyul/Canister" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/seoeungyul/Canister/blob/main/LICENSE" target="_blank" rel="noopener">GPL-3.0</a>
+        <a href="https://seo1.dev/">seo1.dev</a>
+        <a href="mailto:seo1@seo1.dev">문의 seo1@seo1.dev</a>
+      </nav>
+    </div>
+    <p>Google Drive는 Google LLC의 상표이고, Raspberry Pi는 Raspberry Pi Ltd의 상표예요. 이 프로젝트는 두 회사와 관계없어요.</p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var bar = $('bar');
+  function onScroll() { bar.classList.toggle('scrolled', window.scrollY > 4); }
+  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+
+  // 명령어 복사
+  document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      navigator.clipboard.writeText($(b.dataset.copy).textContent).then(function () {
+        b.querySelector('.icon').textContent = 'done'; b.setAttribute('aria-label', '복사했어요');
+        setTimeout(function () { b.querySelector('.icon').textContent = 'content_copy'; b.setAttribute('aria-label', '명령어 복사'); }, 1600);
+      });
+    });
+  });
+
+  // 시계는 움직임이 아니니 늘 맞춘다
+  function tick() {
+    var d = new Date();
+    $('dClock').textContent = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    $('dDate').textContent = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + '일월화수목금토'[d.getDay()] + ')';
+  }
+  tick(); setInterval(tick, 10000);
+
+  // 대시보드 예시: 올리는 중 → 백업 확인 → 빼도 됨 → (쉬었다가) 다음 카드.
+  // 움직임 줄이기를 켠 사람에게는 HTML에 적힌 마지막 장면("카드 빼도 돼요")만 보여 준다.
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var dash = $('dash');
+  var TOTAL = 421, ORIG = 412, PREV = 380, CARD = 'SONY ILCE-7M2 카드';
+  var ICON = { done: 'check_circle', now: 'progress_activity', todo: 'radio_button_unchecked' };
+  function steps(rows) {
+    $('dSteps').innerHTML = rows.map(function (r) {
+      return '<li class="' + (r[1] === 'todo' ? '' : r[1]) + '"><span class="icon">' + ICON[r[1]] + '</span>' + r[0] + (r[2] ? '<em>' + r[2] + '</em>' : '') + '</li>';
+    }).join('');
+  }
+  function show(s) {
+    dash.dataset.tone = s.tone; dash.style.setProperty('--fill', s.fill);
+    $('dIcon').textContent = s.icon; $('dStatus').textContent = s.status;
+    $('dBig').textContent = s.big; $('dSub').textContent = s.sub;
+    $('dCount').textContent = s.count || ''; $('dSpeed').textContent = s.speed || '';
+  }
+
+  var timer = 0, raf = 0, paused = false, visible = true, phase = 'upload', from = 0.4;
+  function stopAll() { clearTimeout(timer); cancelAnimationFrame(raf); }
+  function next(fn, ms) { stopAll(); timer = setTimeout(function () { if (!paused && visible) fn(); else phase = fn; }, ms); }
+
+  function upload(start) {
+    phase = 'upload';
+    var DUR = 4500, t0 = performance.now() - (start || 0) * DUR, lastStep = -1;
+    (function frame(now) {
+      var p = Math.min(1, (now - t0) / DUR);
+      var o = Math.min(ORIG, Math.round(p * 1.15 * ORIG)), pv = Math.max(0, Math.round((p - 0.15) / 0.85 * PREV));
+      show({ tone: 'busy', fill: p, icon: 'cloud_upload', status: '업로드 중', big: Math.max(1, Math.ceil((1 - p) * 9)) + '분 남음',
+        sub: Math.round(p * 100) + '% · 원본 ' + o + ' / ' + ORIG + '개', speed: (9 + Math.sin(now / 700) * 1.4).toFixed(1) + ' MB/s',
+        count: CARD });
+      var key = (o >= ORIG ? 1 : 0) + (pv >= PREV ? 2 : 0) + Math.floor(p * 20) * 4;
+      if (key !== lastStep) {
+        lastStep = key;
+        steps([['원본 업로드', o >= ORIG ? 'done' : 'now', o + ' / ' + ORIG], ['확인용 JPG', pv >= PREV ? 'done' : (o >= ORIG ? 'now' : 'todo'), pv + ' / ' + PREV], ['백업 확인', 'todo']]);
+      }
+      dash.classList.toggle('ticking', p < 1);
+      if (p < 1) { raf = requestAnimationFrame(frame); return; }
+      verify();
+    })(performance.now());
+  }
+  function verify() {
+    phase = 'verify';
+    show({ tone: 'busy', fill: 1, icon: 'cloud', status: '백업 확인 중', big: '거의 다 됐어요', sub: 'Drive에 있는 파일과 맞춰 보는 중이에요', count: CARD });
+    steps([['원본 업로드', 'done', ORIG + ' / ' + ORIG], ['확인용 JPG', 'done', PREV + ' / ' + PREV], ['백업 확인', 'now']]);
+    next(safe, 1600);
+  }
+  function safe() {
+    phase = 'safe';
+    show({ tone: 'safe', fill: 1, icon: 'check_circle', status: CARD, big: '카드 빼도 돼요', sub: TOTAL + '개 모두 Drive에 있어요' });
+    steps([['원본 업로드', 'done', ORIG + ' / ' + ORIG], ['확인용 JPG', 'done', PREV + ' / ' + PREV], ['백업 확인', 'done', TOTAL + ' / ' + TOTAL]]);
+    next(function () { upload(0); }, 5000);
+  }
+  function resume() {
+    if (typeof phase === 'function') { var f = phase; f(); }
+    else if (phase === 'upload') upload(parseFloat(dash.style.getPropertyValue('--fill')) || 0);
+    else if (phase === 'verify') verify();
+    else safe();
+  }
+
+  // 멈춤 버튼 (계속 바뀌는 내용을 멈출 수 있어야 한다)
+  var btn = $('dPause'); btn.hidden = false;
+  btn.addEventListener('click', function () {
+    paused = !paused;
+    btn.setAttribute('aria-pressed', String(paused));
+    btn.setAttribute('aria-label', paused ? '예시 다시 재생' : '예시 멈추기');
+    btn.querySelector('.icon').textContent = paused ? 'play_arrow' : 'pause';
+    if (paused) stopAll(); else resume();
+  });
+  // 화면 밖이거나 탭이 숨겨지면 쉰다
+  function setVisible(v) { if (v === visible) return; visible = v; if (!v) stopAll(); else if (!paused) resume(); }
+  if ('IntersectionObserver' in window) new IntersectionObserver(function (e) { setVisible(e[0].isIntersecting && !document.hidden); }).observe(dash);
+  document.addEventListener('visibilitychange', function () { setVisible(!document.hidden); });
+
+  // 첫 장면은 빈 화면이 아니라 올리는 중간부터
+  upload(from);
+})();
+</script>
+</body>
+</html>
