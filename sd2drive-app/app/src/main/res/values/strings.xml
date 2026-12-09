@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">sd2drive</string>
+    <string name="app_name">Canister</string>
 
     <!-- 공통 -->
     <string name="ok">확인</string>
@@ -34,26 +34,28 @@
 
     <!-- 오류 -->
     <string name="err_unknown">알 수 없는 오류가 발생했어요</string>
-    <string name="err_connection">Pi에 연결할 수 없어요. 같은 와이파이에 있는지 확인하세요.</string>
+    <string name="err_connection">Pi에 연결할 수 없어요. 같은 와이파이에 있는지 확인해 주세요.</string>
     <string name="err_busy">다른 작업이 진행 중이에요</string>
     <string name="err_unsafe">이 장치에는 이 작업을 할 수 없어요: %1$s</string>
-    <string name="err_auth">토큰이 맞지 않아요. 다시 페어링하세요.</string>
+    <string name="err_auth">토큰이 맞지 않아요. Pi와 다시 연결해 주세요.</string>
 
     <!-- 연결 끊김 -->
     <string name="offline_title">Pi에 연결할 수 없어요</string>
-    <string name="offline_text">휴대폰과 Pi가 같은 와이파이에 있는지, Pi 전원이 켜져 있는지 확인하세요.</string>
+    <string name="offline_text">휴대폰과 Pi가 같은 와이파이에 있는지, Pi 전원이 켜져 있는지 확인해 주세요.</string>
     <string name="offline_other">다른 Pi 찾기</string>
 
     <!-- 페어링 -->
     <string name="pair_title">Pi 연결</string>
-    <string name="pair_subtitle">SD 카드 업로드 브릿지(sd2drive)가 설치된 라즈베리파이와 연결합니다.</string>
-    <string name="pair_auth_failed">저장된 토큰이 더 이상 맞지 않아요. Pi에서 QR을 다시 띄워 페어링하세요.</string>
+    <string name="pair_subtitle">Canister(sd2drive 서비스)가 설치된 라즈베리파이와 연결해요.</string>
+    <string name="pair_auth_failed">저장된 토큰이 더 이상 맞지 않아요. Pi에서 QR을 다시 띄워 연결해 주세요.</string>
     <string name="pair_scan">QR 스캔</string>
-    <string name="pair_scan_hint">Pi에서 sudo sd2drive-pair 를 실행하면 QR이 나옵니다.</string>
+    <string name="pair_scan_installing">QR 스캐너를 내려받는 중이에요. 잠시만 기다려 주세요.</string>
+    <string name="pair_scan_failed">QR 스캐너를 열지 못했어요 (%1$s). 아래 [직접 입력]으로 연결할 수 있어요.</string>
+    <string name="pair_scan_hint">Pi에서 sudo sd2drive-pair 를 실행하면 QR이 나와요.</string>
     <string name="pair_connecting">연결 확인 중…</string>
-    <string name="pair_err_qr">sd2drive 페어링 QR이 아니에요</string>
+    <string name="pair_err_qr">Canister 연결용 QR이 아니에요</string>
     <string name="pair_err_private">집 안 네트워크 주소(192.168.x.x, 10.x.x.x, *.local 등)만 연결할 수 있어요</string>
-    <string name="pair_err_connection">Pi에 연결할 수 없어요. 주소와 포트, 같은 와이파이인지 확인하세요.</string>
+    <string name="pair_err_connection">Pi에 연결할 수 없어요. 주소와 포트, 같은 와이파이인지 확인해 주세요.</string>
     <string name="pair_err_token">토큰이 맞지 않아요</string>
     <string name="pair_found">같은 네트워크에서 찾은 Pi</string>
     <string name="pair_searching">찾는 중…</string>
@@ -64,18 +66,18 @@
     <string name="pair_port">포트</string>
     <string name="pair_token">토큰</string>
     <string name="pair_connect">연결</string>
-    <string name="pair_token_for">%1$s 에 연결할 토큰을 입력하거나 QR을 스캔하세요.</string>
+    <string name="pair_token_for">%1$s 에 연결할 토큰을 입력하거나 QR을 스캔해 주세요.</string>
     <string name="demo_pi_name">데모 Pi</string>
     <string name="pair_demo">데모 모드 (Pi 없이 둘러보기)</string>
 
     <!-- 상태 -->
     <string name="state_idle">대기 중</string>
-    <string name="state_detected">카드 감지</string>
+    <string name="state_detected">카드를 찾았어요</string>
     <string name="state_mounting">카드 여는 중</string>
-    <string name="state_planning">계획 중</string>
+    <string name="state_planning">파일 목록 만드는 중</string>
     <string name="state_awaiting_start">업로드 대기</string>
     <string name="state_uploading">업로드 중</string>
-    <string name="state_verifying">검증 중</string>
+    <string name="state_verifying">확인하는 중</string>
     <string name="state_finishing">마무리 중</string>
     <string name="state_done">완료</string>
     <string name="state_cancelled">취소됨</string>
@@ -101,14 +103,14 @@
     <string name="job_planned">계획됨</string>
     <string name="job_queued">대기</string>
     <string name="job_running">진행 중</string>
-    <string name="job_done">성공</string>
+    <string name="job_done">완료</string>
     <string name="job_partial">일부 실패</string>
     <string name="job_failed">실패</string>
-    <string name="job_cancelled">취소</string>
+    <string name="job_cancelled">취소됨</string>
     <string name="job_interrupted">중단됨</string>
     <string name="job_error">오류</string>
     <string name="file_pending">대기</string>
-    <string name="file_done">올림</string>
+    <string name="file_done">올렸어요</string>
     <string name="file_exists">이미 있음</string>
     <string name="file_skipped">건너뜀</string>
     <string name="file_failed">실패</string>
@@ -137,31 +139,31 @@
     <string name="stat_speed">속도</string>
     <string name="stat_eta">남은 시간</string>
     <string name="files_bytes">%1$d / %2$d개 · %3$s</string>
-    <string name="ejected">안전 제거됨</string>
+    <string name="ejected">분리됨</string>
     <string name="usage_used">%1$s / %2$s 사용</string>
     <string name="cameras_x">카메라: %1$s</string>
     <string name="backup_checking">Drive 백업 확인 중…</string>
     <string name="backed_of_total">Drive에 %2$d / %1$d개 백업됨</string>
-    <string name="unbacked_n_bytes">미백업 %1$d개 (%2$s)</string>
-    <string name="backup_stale">카드가 바뀌었거나 업로드가 있었어요. 다시 확인하세요.</string>
+    <string name="unbacked_n_bytes">Drive에 없는 파일 %1$d개 (%2$s)</string>
+    <string name="backup_stale">카드가 바뀌었거나 업로드가 있었어요. 다시 확인해 주세요.</string>
     <string name="upload_preview">업로드 미리보기</string>
 
     <!-- 업로드 미리보기 -->
     <string name="preview_kind">올릴 종류</string>
     <string name="preview_planning">카드를 읽고 Drive와 대조하는 중…</string>
     <string name="preview_summary">요약</string>
-    <string name="preview_upload_n">%1$d개 · %2$s 올림</string>
+    <string name="preview_upload_n">%1$d개 · %2$s 올려요</string>
     <string name="preview_type_line">%1$d개 · %2$s (이미 있음 %3$d)</string>
-    <string name="preview_exists">Drive에 이미 있어 건너뜀</string>
-    <string name="preview_renamed">이름이 겹쳐 _1 등을 붙임</string>
-    <string name="preview_excluded">설정으로 제외 (%1$s)</string>
+    <string name="preview_exists">Drive에 이미 있어서 건너뛰어요</string>
+    <string name="preview_renamed">이름이 겹쳐서 _1 등을 붙여요</string>
+    <string name="preview_excluded">설정에서 뺀 파일 (%1$s)</string>
     <string name="excl_media_types">올릴 종류</string>
     <string name="excl_other_files">기타 파일</string>
     <string name="excl_video_sidecar">영상 사이드카</string>
     <string name="excl_exclude_globs">제외 패턴</string>
     <string name="excl_include_extensions">확장자 목록</string>
     <string name="excl_orphan_sidecar">짝 없는 사이드카</string>
-    <string name="preview_not_checked">오프라인이라 Drive와 아직 대조하지 못했어요. 업로드를 시작할 때 대조합니다.</string>
+    <string name="preview_not_checked">오프라인이라 Drive와 아직 맞춰 보지 못했어요. 업로드를 시작할 때 맞춰 봐요.</string>
     <string name="preview_folders">폴더</string>
     <string name="preview_start">업로드 시작</string>
     <string name="preview_nothing">올릴 파일 없음</string>
@@ -185,49 +187,49 @@
     <!-- 두 번 확인 -->
     <string name="confirm_checking">카드와 Drive를 확인하는 중…</string>
     <string name="confirm_running">%1$s 진행 중…</string>
-    <string name="confirm_unbacked_big">⚠ 미백업 파일 %1$d개</string>
+    <string name="confirm_unbacked_big">Drive에 없는 파일 %1$d개</string>
     <string name="confirm_upload_first">먼저 업로드하기</string>
-    <string name="blocked_unbacked">Drive에 백업되지 않은 파일이 있어 할 수 없어요.</string>
+    <string name="blocked_unbacked">Drive에 없는 파일이 있어서 할 수 없어요.</string>
     <string name="blocked_nothing">지울 파일이 없어요.</string>
     <string name="card">카드</string>
     <string name="capacity_fs">용량 · 파일시스템</string>
     <string name="last_upload">마지막 업로드</string>
     <string name="drive_backup">Drive 백업 상태</string>
-    <string name="unbacked_sample">미백업 파일</string>
+    <string name="unbacked_sample">Drive에 없는 파일</string>
     <string name="show_x">%1$s 보기 (%2$d)</string>
     <string name="hide_x">%1$s 숨기기</string>
     <string name="sony_db_backup">소니 DB 백업</string>
     <string name="sony_backup_last">마지막 백업: %1$s</string>
     <string name="sony_backup_none">백업 없음</string>
-    <string name="sony_auto_backup">작업 전에 자동으로 백업됩니다</string>
+    <string name="sony_auto_backup">작업 전에 자동으로 백업해요</string>
     <string name="backup_phase_scanning">카드 파일 목록 읽는 중</string>
     <string name="backup_phase_drive">Drive 목록 읽는 중</string>
-    <string name="backup_phase_comparing">대조 중</string>
+    <string name="backup_phase_comparing">맞춰 보는 중</string>
     <string name="backup_phase_working">확인 중</string>
 
     <!-- 카드 도구 -->
     <string name="tools_no_card">꽂힌 카드가 없어요</string>
-    <string name="tool_done">%1$s 완료.</string>
-    <string name="tool_failed">%1$s 실패</string>
-    <string name="deleted_n">%1$d개 삭제 (%2$s 확보)</string>
+    <string name="tool_done">%1$s을(를) 마쳤어요</string>
+    <string name="tool_failed">%1$s에 실패했어요</string>
+    <string name="deleted_n">%1$d개를 지웠어요 (%2$s 확보)</string>
     <string name="backup_status">백업 상태</string>
     <string name="backup_not_computed">아직 확인하지 않았어요</string>
     <string name="backed_up">백업됨</string>
-    <string name="not_backed_up">미백업</string>
-    <string name="missing_type_line">%1$s %2$d개가 Drive에 없음</string>
-    <string name="excluded_by_settings">(업로드 설정에서 제외된 종류)</string>
+    <string name="not_backed_up">Drive에 없음</string>
+    <string name="missing_type_line">%1$s %2$d개가 Drive에 없어요</string>
+    <string name="excluded_by_settings">(업로드 설정에서 뺀 종류)</string>
     <string name="checked_at">마지막 확인</string>
     <string name="backup_refresh">다시 확인</string>
     <string name="delete_originals">원본 삭제</string>
-    <string name="delete_originals_note">Drive 백업이 확인된 파일만 지웁니다. 삭제 후 소니 DB도 다시 만들도록 정리합니다(설정에 따라).</string>
+    <string name="delete_originals_note">Drive 백업이 확인된 파일만 지워요. 설정에 따라 지운 뒤 소니 DB도 정리해요.</string>
     <string name="delete_originals_button">백업된 원본 삭제</string>
     <string name="delete_originals_title">백업된 원본을 삭제할까요?</string>
     <string name="delete_originals_confirm">삭제</string>
-    <string name="delete_count">삭제 %1$d개 / %2$s · 미백업 %3$d개는 남김</string>
+    <string name="delete_count">%1$d개(%2$s)를 지워요. Drive에 없는 %3$d개는 남겨요.</string>
     <string name="sony_db">소니 이미지 DB</string>
     <string name="sony_present_n">있음 (%1$d개)</string>
     <string name="sony_absent">없음</string>
-    <string name="sony_provisional">감지 규칙이 아직 실제 카드로 검증되지 않았어요(임시).</string>
+    <string name="sony_provisional">감지 규칙을 아직 실제 카드로 다 검증하지 못했어요(임시).</string>
     <string name="sony_last_backup">마지막 백업</string>
     <string name="sony_backup_now">지금 백업</string>
     <string name="sony_backed_up">소니 DB를 백업했어요</string>
@@ -237,7 +239,7 @@
     <string name="sony_delete_groups">삭제 대상: %1$s</string>
     <string name="sony_include_video">영상 관리 파일도 삭제</string>
     <string name="sony_include_video_warn">영상 관리 파일을 지우면 카메라에서 영상 목록이 다시 만들어질 때까지 영상이 안 보일 수 있어요.</string>
-    <string name="sony_note">DB를 새로 만들거나 수리하는 건 카메라에서 MENU → Recover Image DB를 사용하세요. 삭제하면 카메라에 넣었을 때 DB 생성을 물어봅니다.</string>
+    <string name="sony_note">DB를 새로 만들거나 고치려면 카메라에서 MENU → Recover Image DB를 쓰세요. 지운 뒤 카드를 카메라에 넣으면 DB를 만들지 물어봐요.</string>
     <string name="sony_backups_this">이 카드의 백업</string>
     <string name="sony_backups_other">다른 카드의 백업</string>
     <string name="backup">백업</string>
@@ -254,13 +256,13 @@
     <string name="format">포맷</string>
     <string name="fs_auto">자동(권장)</string>
     <string name="format_label">라벨</string>
-    <string name="format_note">카메라에서 한 번 더 포맷하는 것을 권장합니다.</string>
+    <string name="format_note">포맷한 뒤 카메라에서 한 번 더 포맷하는 걸 권해요.</string>
     <string name="format_button">포맷</string>
     <string name="format_title">카드를 포맷할까요?</string>
     <string name="format_confirm">포맷</string>
     <string name="format_result_fs">파일시스템</string>
-    <string name="eject">안전 제거</string>
-    <string name="ejected_msg">안전하게 뺄 수 있어요</string>
+    <string name="eject">카드 분리</string>
+    <string name="ejected_msg">카드를 분리했어요</string>
 
     <!-- 설정 -->
     <string name="set_pi">Pi 설정</string>
@@ -272,10 +274,10 @@
     <string name="set_app">앱</string>
     <string name="set_app_sub">Pi 관리, 알림, 버전</string>
     <string name="settings_reset">기본값으로 초기화</string>
-    <string name="settings_reset_text">Pi의 모든 설정을 기본값으로 되돌립니다. 다음 작업부터 적용돼요.</string>
+    <string name="settings_reset_text">Pi의 모든 설정을 기본값으로 되돌려요. 다음 작업부터 적용돼요.</string>
     <string name="settings_reset_done">기본값으로 되돌렸어요</string>
     <string name="set_readonly">이 앱 버전이 모르는 설정이라 읽기만 할 수 있어요</string>
-    <string name="set_err_number">숫자를 입력하세요</string>
+    <string name="set_err_number">숫자를 입력해 주세요</string>
     <string name="set_err_range">허용 범위를 벗어났어요</string>
     <string name="set_err_pattern">형식이 맞지 않아요</string>
     <string name="set_range">%1$d ~ %2$d</string>
@@ -296,18 +298,18 @@
     <string name="drive_test">연결 테스트</string>
     <string name="drive_test_ok">정상: %1$s</string>
     <string name="drive_token_title">토큰 등록 / 갱신</string>
-    <string name="drive_token_howto">1. PC에 rclone을 설치합니다.\n2. 터미널에서 rclone authorize "drive" 를 실행합니다. (내 OAuth 클라이언트가 있으면 rclone authorize "drive" "클라이언트ID" "시크릿")\n3. 브라우저에서 구글 계정으로 허용하면 터미널에 JSON 한 줄이 나옵니다.\n4. 그 JSON 전체를 아래에 붙여넣고 저장합니다.</string>
+    <string name="drive_token_howto">1. PC에 rclone을 설치해요.\n2. 터미널에서 rclone authorize "drive" 를 실행해요. (내 OAuth 클라이언트가 있으면 rclone authorize "drive" "클라이언트ID" "시크릿")\n3. 브라우저에서 구글 계정으로 허용하면 터미널에 JSON 한 줄이 나와요.\n4. 그 JSON 전체를 아래에 붙여 넣고 저장해요.</string>
     <string name="drive_token_paste">rclone authorize 결과 JSON</string>
     <string name="drive_client_id">클라이언트 ID (선택)</string>
     <string name="drive_client_secret">클라이언트 시크릿 (선택)</string>
-    <string name="drive_client_hint">비워 두면 Pi에 저장된 값을 그대로 씁니다.</string>
+    <string name="drive_client_hint">비워 두면 Pi에 저장된 값을 그대로 써요.</string>
     <string name="drive_token_save">저장</string>
     <string name="drive_token_saved">토큰을 저장했어요</string>
 
     <!-- 시스템 -->
-    <string name="sys_undervoltage_now">⚠ 전원 부족</string>
+    <string name="sys_undervoltage_now">전원 부족</string>
     <string name="sys_undervoltage_ever">부팅 후 전원 부족이 있었어요</string>
-    <string name="sys_undervoltage_hint">5V 2.5A 이상 정품 어댑터와 짧은 케이블을 쓰세요. 전원이 부족하면 업로드가 느려지거나 카드가 끊길 수 있어요.</string>
+    <string name="sys_undervoltage_hint">5V 2.5A 이상 정품 어댑터와 짧은 케이블을 써 주세요. 전원이 부족하면 업로드가 느려지거나 카드 연결이 끊길 수 있어요.</string>
     <string name="sys_version">버전</string>
     <string name="sys_uptime">켜진 시간</string>
     <string name="sys_service_uptime">서비스 실행 시간</string>
@@ -320,7 +322,7 @@
     <string name="sys_restart_service">서비스 재시작</string>
     <string name="sys_reboot">재부팅</string>
     <string name="sys_shutdown">종료</string>
-    <string name="sys_reboot_text">Pi를 재부팅합니다. 1분쯤 뒤에 다시 연결됩니다.</string>
+    <string name="sys_reboot_text">Pi를 재부팅해요. 1분쯤 뒤에 다시 연결돼요.</string>
     <string name="sys_shutdown_text">Pi를 끕니다. 다시 켜려면 전원을 뽑았다 꽂아야 해요.</string>
     <string name="sys_cmd_sent">요청을 보냈어요</string>
 
@@ -328,7 +330,7 @@
     <string name="app_pis">Pi 관리</string>
     <string name="app_repair">다시 페어링 / 다른 Pi 추가</string>
     <string name="app_remove_pi">이 Pi를 삭제할까요?</string>
-    <string name="app_remove_pi_text">앱에 저장된 주소와 토큰만 지웁니다. Pi에는 아무 영향이 없어요.</string>
+    <string name="app_remove_pi_text">앱에 저장된 주소와 토큰만 지워요. Pi에는 아무 영향이 없어요.</string>
     <string name="app_notifications">알림</string>
     <string name="app_notify_progress">업로드 진행률 알림</string>
     <string name="app_notify_done">완료/실패 알림</string>
@@ -347,16 +349,16 @@
     <string name="notif_failed">업로드 실패</string>
     <string name="notif_result_text">%1$s · %2$d / %3$d개 · %4$s</string>
     <string name="notif_timeout_title">진행 알림을 멈췄어요</string>
-    <string name="notif_timeout_text">업로드는 Pi에서 계속됩니다. 앱을 열어서 확인하세요.</string>
+    <string name="notif_timeout_text">업로드는 Pi에서 계속돼요. 앱을 열어서 확인해 주세요.</string>
     <!-- 대시보드 모드 -->
     <string name="dash_title">대시보드 모드</string>
-    <string name="dash_desc">거치해 둔 폰·태블릿용 전체 화면. 화면이 꺼지지 않고, 멀리서도 보이게 크게 표시합니다. 화면을 누르면 닫기 버튼이 나옵니다.</string>
+    <string name="dash_desc">세워 둔 폰·태블릿용 전체 화면이에요. 화면이 꺼지지 않고, 멀리서도 보이게 크게 보여 줘요. 화면을 누르면 닫기 버튼이 나와요.</string>
     <string name="dash_open">대시보드 열기</string>
     <string name="dash_on_start">앱을 열면 대시보드로 시작</string>
     <string name="dash_exit">대시보드 닫기</string>
     <string name="dash_mem">메모리 %1$d%%</string>
     <string name="dash_offline">Pi 연결 끊김</string>
-    <string name="dash_offline_head">연결 안 됨</string>
+    <string name="dash_offline_head">연결이 끊겼어요</string>
     <string name="dash_need_check">확인이 필요해요</string>
     <string name="dash_working">작업 중</string>
     <string name="dash_preparing">준비 중</string>
@@ -372,19 +374,50 @@
     <string name="dash_unsafe">아직 빼지 마세요</string>
     <string name="dash_unsafe_detail">Drive에 없는 파일 %1$d개 (%2$s)</string>
     <string name="dash_not_checked">백업 확인 전</string>
-    <string name="dash_insert">카드를 꽂으세요</string>
+    <string name="dash_insert">카드를 꽂아 주세요</string>
     <string name="dash_last">지난번: %1$s · %2$d개</string>
     <string name="dash_step_originals">원본 업로드</string>
     <string name="dash_step_previews">확인용 JPG</string>
     <string name="dash_step_backup">백업 확인</string>
-    <string name="dash_other_cards">다른 카드 %1$d장 꽂혀 있음</string>
+    <string name="dash_other_cards">다른 카드 %1$d장이 꽂혀 있어요</string>
     <string name="dash_no_other">다른 카드 없음</string>
     <string name="dash_drive_ok">Drive 정상</string>
     <string name="dash_drive_issue">Drive 문제</string>
     <string name="dash_undervoltage_short">전원 부족</string>
-    <string name="dash_wait_start_detail">폰 앱에서 업로드를 시작하세요</string>
+    <string name="dash_wait_start_detail">업로드 미리보기에서 시작할 수 있어요</string>
     <string name="ignored_files">무시한 파일</string>
     <string name="ignored_n">백업 확인에서 무시한 파일 %1$d개 (%2$s)</string>
-    <string name="ignore_hint">카메라 앱 로그처럼 백업이 필요 없는 파일이면 Pi 설정 → 카드 도구 → \"백업 확인에서 무시할 파일\"에 넣으세요.</string>
+    <string name="ignore_hint">카메라 앱 로그처럼 백업이 필요 없는 파일이면 설정 → Pi 설정 → 카드 도구의 \"백업 확인에서 무시할 파일\"에 넣어 주세요.</string>
     <string name="dash_ignored">무시 %1$d개</string>
+    <string name="dash_offline_detail">Pi와 연결이 끊겼어요. Pi 전원과 와이파이를 확인해 주세요.</string>
+    <string name="dash_reconnect_head">다시 연결해야 해요</string>
+    <string name="dash_unsure">확인 중이에요</string>
+    <string name="dash_unsure_conn">연결이 돌아오면 바로 알려 드릴게요</string>
+    <string name="dash_error_detail">무슨 문제인지 홈 화면에서 볼 수 있어요</string>
+    <string name="dash_action_error">홈 화면에서 다시 시도할 수 있어요</string>
+    <string name="dash_stale">다시 확인이 필요해요</string>
+    <string name="dash_action_recheck">카드 도구에서 다시 확인해 주세요</string>
+    <string name="dash_action_ignore">필요 없는 파일이면 무시 목록에 넣어 주세요 (설정 → Pi 설정)</string>
+    <string name="dash_action_upload">업로드 미리보기로 나머지를 올려 주세요</string>
+    <string name="dash_show_exit">닫기 버튼 보기</string>
+    <string name="conn_live">실시간 연결됨</string>
+    <string name="conn_polling">느린 연결 (30초마다 확인)</string>
+    <string name="conn_connecting">연결하는 중</string>
+    <string name="conn_reconnecting">다시 연결하는 중</string>
+    <string name="conn_offline">연결 끊김</string>
+    <string name="conn_auth_failed">다시 연결 필요</string>
+    <string name="cancel_upload_title">업로드를 취소할까요?</string>
+    <string name="cancel_upload_text">지금까지 올린 파일은 Drive에 남아요. 나머지는 다음에 다시 올릴 수 있어요.</string>
+    <string name="cancel_upload_confirm">업로드 취소</string>
+    <string name="keep_going">계속하기</string>
+    <string name="sys_restart_title">서비스를 재시작할까요?</string>
+    <string name="sys_restart_text">진행 중인 업로드나 카드 작업이 있으면 중단돼요. 몇 초 뒤에 다시 연결돼요.</string>
+    <string name="confirm_stuck">응답이 오래 없어요. 창을 닫아도 작업은 Pi에서 계속되고, 결과는 홈과 이력에서 볼 수 있어요.</string>
+    <string name="close">닫기</string>
+    <string name="tools_no_card_hint">카드를 리더기에 꽂으면 백업 확인, 원본 삭제, 포맷을 할 수 있어요</string>
+    <string name="history_empty_hint">카드를 꽂고 업로드하면 여기에 쌓여요</string>
+    <string name="preview_wait">확인 중…</string>
+    <string name="format_needs_backup">Drive에 없는 파일이 %1$d개 있어요. 포맷하려면 먼저 올려야 해요.</string>
+    <string name="ejected_missing">카드를 분리했어요. Drive에 없는 파일이 %1$d개 있어요.</string>
+    <string name="offline_banner_text">아래는 마지막으로 받은 내용이에요. 휴대폰과 Pi가 같은 와이파이인지 확인해 주세요.</string>
 </resources>

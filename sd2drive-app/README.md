@@ -52,7 +52,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 ## 구조
 
 ```
-app/src/main/java/dev/seo1/sd2drive/
+app/src/main/java/dev/seo1/canister/
 ├─ data/
 │  ├─ api/          PiBackend(인터페이스), HttpBackend(OkHttp + kotlinx.serialization + okhttp-sse), DTO, 사설망 검사
 │  ├─ demo/         DemoBackend: Pi 없이 시나리오 재생 (디버그 빌드에서만 노출)

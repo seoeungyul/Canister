@@ -18,11 +18,11 @@ val appVersionCode = appVersionName.substringBefore('-').split('.').map { it.toI
 }
 
 android {
-    namespace = "dev.seo1.sd2drive"
+    namespace = "dev.seo1.canister"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.seo1.sd2drive"
+        applicationId = "dev.seo1.canister"
         minSdk = 26
         targetSdk = 37
         versionCode = appVersionCode
