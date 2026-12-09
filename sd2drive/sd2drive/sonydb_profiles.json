@@ -1,0 +1,58 @@
+{
+  "_comment": "카메라 관리 파일 / 소니 이미지 DB 경로 정의. 경로는 카드 루트 기준, 대소문자 무시, ** = 여러 단계, * = 한 단계 안. 이 값들은 a5100 / a7 II 기준 예상치이며 명세 §14 실카드 조사로 확정해야 한다.",
+  "status": "provisional",
+
+  "maker_aliases": {
+    "sony": "SONY"
+  },
+
+  "system_paths": [
+    "AVF_INFO/**",
+    "PRIVATE/SONY/**",
+    "PRIVATE/M4ROOT/**",
+    "PRIVATE/AVCHD/**",
+    "MP_ROOT/**",
+    "System Volume Information/**",
+    ".Trashes/**",
+    ".Spotlight-V100/**",
+    ".fseventsd/**",
+    ".TemporaryItems/**",
+    "**/._*",
+    "**/.DS_Store",
+    "**/Thumbs.db",
+    "**/desktop.ini"
+  ],
+
+  "media_exceptions": [
+    "PRIVATE/M4ROOT/CLIP/*.MP4",
+    "PRIVATE/M4ROOT/CLIP/*M01.XML",
+    "PRIVATE/AVCHD/BDMV/STREAM/*.MTS",
+    "PRIVATE/AVCHD/BDMV/STREAM/*.M2TS"
+  ],
+
+  "avchd_root": "PRIVATE/AVCHD",
+
+  "sony_db": {
+    "groups": {
+      "still_db": {
+        "label": "사진 DB",
+        "include": ["AVF_INFO/**"],
+        "exclude": [],
+        "delete": "default"
+      },
+      "video_db": {
+        "label": "영상 관리 파일",
+        "include": ["PRIVATE/M4ROOT/**"],
+        "exclude": ["PRIVATE/M4ROOT/CLIP/**", "PRIVATE/M4ROOT/SUB/**"],
+        "delete": "option"
+      },
+      "settings": {
+        "label": "카메라 설정",
+        "include": ["PRIVATE/SONY/**"],
+        "exclude": [],
+        "delete": "never"
+      }
+    },
+    "restore_groups": ["still_db", "video_db"]
+  }
+}

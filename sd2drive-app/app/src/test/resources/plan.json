@@ -1,0 +1,14 @@
+{ "device_id": "ABCD-1234", "job_id": "j_20261209_153012", "status": "planned",
+  "overrides": { "media_types": ["video"] }, "created_at": 1765262400.1,
+  "summary": {
+    "files": 812, "bytes": 15032385536,
+    "upload_files": 790, "upload_bytes": 14000000000,
+    "exists": 20, "renamed": 2, "skipped_conflict": 0,
+    "excluded": { "media_types": 0, "other_files": 3, "video_sidecar": 0, "exclude_globs": 0,
+                  "include_extensions": 0, "orphan_sidecar": 0 },
+    "by_type": { "photo": { "count": 790, "bytes": 0, "upload_count": 780, "upload_bytes": 0, "exists": 10 },
+                 "video": { "count": 22, "bytes": 0, "upload_count": 10, "upload_bytes": 0, "exists": 10 } },
+    "folders": [ { "path": "2026/12/SONY ILCE-7M2", "counts": { "photo": 120, "video": 4, "sidecar": 4 },
+                   "bytes": 0 } ],
+    "cameras": ["SONY ILCE-7M2"],
+    "drive_checked": true } }

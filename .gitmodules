@@ -1,0 +1,3 @@
+[submodule "sd2drive/vendor/epc"]
+	path = sd2drive/vendor/epc
+	url = https://github.com/seoeungyul/epc

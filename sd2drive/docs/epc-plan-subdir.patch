@@ -1,0 +1,45 @@
+epc 제안 패치: 패턴 적용을 순수 함수 plan_subdir() 로 분리 (CLI 동작은 그대로)
+
+sd2drive 는 epc.plan_subdir 가 있으면 그것을 쓰고, 없으면 같은 규칙을 자체 구현한다
+(sd2drive/epcbridge.py). 적용: cd vendor/epc && git apply ../../docs/epc-plan-subdir.patch
+
+diff --git a/epc.py b/epc.py
+index 57e710d..9886ecc 100644
+--- a/epc.py
++++ b/epc.py
+@@ -238,6 +238,19 @@ def resolve_meta(path: Path, allow_mtime: bool,
+     return found_dt, origin, camera
+ 
+ 
++def plan_subdir(dt: datetime | None, camera: str | None, pattern: str = "%Y/%m/{camera}",
++                unknown_dir: str = "_날짜없음") -> str:
++    """촬영일시·카메라 → 출력 폴더 기준 상대 경로 ('/' 구분).
++
++    날짜가 없으면 unknown_dir/카메라, 있으면 pattern 을 strftime 한 뒤 {camera} 를 채운다.
++    파일 시스템에 접근하지 않는 순수 함수라 다른 프로그램에서 import 해서 쓸 수 있다.
++    """
++    cam = camera or UNKNOWN_CAMERA
++    if dt is None:
++        return f"{unknown_dir}/{cam}"
++    return dt.strftime(pattern).replace("{camera}", cam).strip("/")
++
++
+ def file_hash(path: Path) -> str:
+     h = hashlib.sha256()
+     with path.open("rb") as f:
+@@ -447,13 +460,10 @@ def main() -> int:
+             continue
+ 
+         if dt is None:
+-            subdir = dest / args.unknown_dir / (camera or UNKNOWN_CAMERA)
+             origin = "없음"
+             stats["날짜없음"] += 1
+-        else:
+-            # strftime 으로 날짜를 채운 뒤 {camera} 를 끼워 넣는다
+-            subdir = dest / dt.strftime(args.pattern).replace(
+-                "{camera}", camera or UNKNOWN_CAMERA)
++        subdir = dest / plan_subdir(dt, camera, pattern=args.pattern,
++                                    unknown_dir=args.unknown_dir)
+ 
+         target = subdir / path.name
+         if target.resolve() == path:

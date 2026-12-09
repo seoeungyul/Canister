@@ -1,0 +1,13 @@
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- install.sh 가 @NAME@ @PORT@ @VERSION@ 을 채워서 /etc/avahi/services/ 에 설치한다 -->
+<service-group>
+  <name replace-wildcards="yes">sd2drive on %h</name>
+  <service>
+    <type>_sd2drive._tcp</type>
+    <port>@PORT@</port>
+    <txt-record>name=@NAME@</txt-record>
+    <txt-record>version=@VERSION@</txt-record>
+    <txt-record>api=v1</txt-record>
+  </service>
+</service-group>

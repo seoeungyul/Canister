@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pi 는 HTTP(평문)이다. 평문은 집 안 네트워크 주소에만 허용한다.
+
+  network_security_config 는 호스트 이름 단위라 IP 대역(192.168.0.0/16 등)을 적을 수 없다.
+  그래서 플랫폼 단계에서는 평문을 막지 않고(base-config), 앱의 모든 HTTP 요청이 지나가는
+  PrivateNetworkInterceptor 가 사설 IPv4(10/8, 172.16/12, 192.168/16, 100.64/10), 링크 로컬,
+  IPv6 ULA(fc00::/7)·링크 로컬, *.local 이 아닌 주소로 가는 평문 요청을 전부 거부한다.
+  앱은 Pi 말고는 어디에도 HTTP 요청을 하지 않는다.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

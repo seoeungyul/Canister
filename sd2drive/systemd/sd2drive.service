@@ -1,0 +1,21 @@
+[Unit]
+Description=sd2drive - SD card to Google Drive bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/sd2drive
+ExecStart=/usr/bin/python3 -m sd2drive
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+StateDirectory=sd2drive
+ConfigurationDirectory=sd2drive
+ConfigurationDirectoryMode=0700
+NoNewPrivileges=yes
+# PrivateTmp / ProtectHome / ProtectSystem 은 쓰지 않는다:
+# 마운트 네임스페이스가 생겨 카드 마운트가 호스트에서 보이지 않게 된다 (명세 §11).
+
+[Install]
+WantedBy=multi-user.target

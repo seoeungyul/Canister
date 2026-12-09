@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- SD 카드 -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M40,30 L62,30 L70,38 L70,78 Q70,80 68,80 L40,80 Q38,80 38,78 L38,32 Q38,30 40,30 Z" />
+    <!-- 접점 -->
+    <path android:fillColor="#00696D" android:pathData="M44,34 h3 v8 h-3 z M50,34 h3 v8 h-3 z M56,34 h3 v8 h-3 z" />
+    <!-- 위쪽 화살표 -->
+    <path android:fillColor="#00696D"
+        android:pathData="M54,48 L64,59 L58,59 L58,72 L50,72 L50,59 L44,59 Z" />
+</vector>

@@ -1,0 +1,27 @@
+{
+  "state": "uploading",
+  "current": { "device_id": "ABCD-1234", "job_id": "j_20261209_153012" },
+  "progress": { "job_id": "j_20261209_153012", "phase": "uploading",
+    "files_total": 812, "files_done": 240,
+    "bytes_total": 15032385536, "bytes_done": 4402341888,
+    "speed_bps": 3145728, "eta_sec": 3378,
+    "by_type": { "photo": {"done": 230, "total": 790, "bytes_done": 0, "bytes_total": 0},
+                 "video": {"done": 10, "total": 22, "bytes_done": 0, "bytes_total": 0} },
+    "current_file": "2026/12/SONY ILCE-7M2/C0012.MP4" },
+  "devices": [ {
+    "id": "ABCD-1234", "devnode": "/dev/sda1", "disk": "/dev/sda", "devtype": "partition",
+    "fs": "exfat", "label": "SONY_A7M2", "size": 127865454592, "disk_size": 127865454592,
+    "bus": "usb", "removable": true, "model": "Card Reader", "serial": "...", "fake": false,
+    "mounted": true, "ejected": false, "mount_error": null,
+    "usage": { "total": 127865454592, "used": 15032385536, "free": 112833069056 },
+    "cameras": ["SONY ILCE-7M2", "SONY ILCE-5100"],
+    "sony_db_present": true,
+    "backup_status": { "total": 812, "backed_up": 810, "missing": 2, "missing_bytes": 52428800,
+                       "checked_at": 1765262400.1, "stale": false },
+    "planned_job_id": null,
+    "last_job": { "id": "j_x", "status": "done", "finished_at": 1765262400.1 },
+    "inserted_at": 1765262000.0 } ],
+  "drive_issue": { "code": "drive_auth", "message": "Drive 인증이 만료되었습니다", "at": 1765262400.1 },
+  "last_error": null,
+  "queue": 0
+}

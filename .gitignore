@@ -1,0 +1,27 @@
+# 비밀 — 절대 올리지 않는다
+client_secret*.json
+**/keystore.properties
+*.jks
+*.keystore
+*.p12
+
+# 내 환경 메모 (배포 상태, 기기 이름 등)
+LOCAL_NOTES.md
+
+# 작업용
+.tmp/
+.impeccable/
+.claude/
+.idea/
+.vscode/
+*.iml
+
+# Python
+__pycache__/
+*.pyc
+
+# Android / Gradle
+.gradle/
+.kotlin/
+build/
+local.properties
