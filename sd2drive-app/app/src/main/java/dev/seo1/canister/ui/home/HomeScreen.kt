@@ -339,15 +339,15 @@ private fun DeviceCard(d: Device, live: Live, onPreview: () -> Unit, onTools: ()
                 )
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.backed_of_total, bs.total, bs.backed_up), fontWeight = FontWeight.SemiBold)
-                    if (bs.missing > 0) Text(stringResource(R.string.unbacked_n_bytes, bs.missing, formatBytes(bs.missing_bytes)), style = MaterialTheme.typography.bodyMedium)
+                    // 없는 파일 수, 그 이유, 다시 확인 필요를 한 줄로
                     val ex = excludedMissing(bs)
-                    if (ex > 0) {
-                        Text(
-                            if (ex >= bs.missing) stringResource(R.string.missing_all_excluded) else stringResource(R.string.missing_some_excluded, ex),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    if (bs.stale) Text(stringResource(R.string.backup_stale), style = MaterialTheme.typography.bodySmall)
+                    val sub = listOfNotNull(
+                        // 설정에서 뺀 파일뿐이면 "없는 파일"이라고 하지 않는다
+                        if (bs.missing > ex) stringResource(R.string.unbacked_n_bytes, bs.missing, formatBytes(bs.missing_bytes)) else null,
+                        if (ex > 0) stringResource(R.string.missing_some_excluded, ex) else null,
+                        if (bs.stale) stringResource(R.string.backup_stale) else null,
+                    ).joinToString(" · ")
+                    if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

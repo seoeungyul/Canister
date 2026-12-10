@@ -455,26 +455,32 @@ private fun BackupSection(
             !bs.computed -> Text(stringResource(R.string.backup_not_computed))
             else -> {
                 Text(stringResource(R.string.backed_of_total, bs.total, bs.backed_up), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                LabelValue(stringResource(R.string.total), "${bs.total} · ${formatBytes(bs.total_bytes)}")
-                LabelValue(stringResource(R.string.backed_up), bs.backed_up.toString())
-                LabelValue(stringResource(R.string.not_backed_up), "${bs.missing} · ${formatBytes(bs.missing_bytes)}")
-                bs.missing_by_type.forEach { (k, v) ->
-                    Text(stringResource(R.string.missing_type_line, kindLabel(k), v.count), fontWeight = FontWeight.SemiBold)
+                if (bs.missing > 0) {
+                    // "22 · 3.0 GB (영상 19, 기타 3)"
+                    val kinds = bs.missing_by_type.entries.sortedByDescending { it.value.count }
+                        .map { (k, v) -> kindLabel(k) to v.count }
+                        .joinToString(", ") { (name, n) -> "$name $n" }
+                    LabelValue(
+                        stringResource(R.string.not_backed_up),
+                        "${bs.missing} · ${formatBytes(bs.missing_bytes)}" + if (kinds.isNotEmpty()) " ($kinds)" else "",
+                    )
                 }
                 val ex = excludedMissing(bs)
                 if (ex > 0) {
-                    // 업로드 미리보기에 안 나오는 이유를 여기서 말해 준다
+                    // 업로드 미리보기에 안 나오는 이유
                     Text(
-                        if (ex >= bs.missing) stringResource(R.string.missing_all_excluded) else stringResource(R.string.missing_some_excluded, ex),
-                        style = MaterialTheme.typography.bodyMedium,
+                        (if (ex >= bs.missing) stringResource(R.string.missing_all_excluded) else stringResource(R.string.missing_some_excluded, ex)) +
+                            ". " + stringResource(R.string.ignore_hint),
+                        style = MaterialTheme.typography.bodySmall,
                     )
-                    Text(stringResource(R.string.ignore_hint), style = MaterialTheme.typography.bodySmall)
                 }
                 if (bs.ignored > 0) {
                     LabelValue(stringResource(R.string.ignored_files), "${bs.ignored} · ${formatBytes(bs.ignored_bytes)}")
                 }
-                LabelValue(stringResource(R.string.checked_at), formatTime(bs.checked_at))
-                if (bs.stale) Text(stringResource(R.string.backup_stale), style = MaterialTheme.typography.bodySmall)
+                LabelValue(
+                    stringResource(R.string.checked_at),
+                    formatTime(bs.checked_at) + if (bs.stale) " · " + stringResource(R.string.backup_stale) else "",
+                )
                 ExpandableList(stringResource(R.string.unbacked_sample), bs.missing_sample)
                 if (bs.missing_excluded_sample.isNotEmpty()) {
                     ExpandableList(stringResource(R.string.excluded_sample), bs.missing_excluded_sample)

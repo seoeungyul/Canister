@@ -138,7 +138,7 @@ fun answerFor(live: Live): Answer {
             )
             bs != null && bs.computed && excludedMissing(bs) >= bs.missing -> Answer(
                 Tone.SAFE, Icons.Filled.CheckCircle, device.displayName, stringResource(R.string.dash_done),
-                stringResource(R.string.dash_done_excluded, bs.total - bs.missing, bs.missing),
+                stringResource(R.string.dash_safe_detail, bs.total - bs.missing),
                 1f, steps, device = device,
             )
             bs != null && bs.computed -> Answer(
