@@ -189,7 +189,8 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         await self.api("PATCH", "/settings", {"backup_ignore_globs": []}, status=200)
 
         # 5) 원본 삭제 (사진만): 백업된 사진 지움, 소니 DB 백업 후 삭제 (백업은 별도 Drive 폴더로)
-        await self.api("PATCH", "/settings", {"sonydb_backup_drive_dir": "/Photo/sd2drive/"}, status=200)
+        await self.api("PATCH", "/settings", {"sonydb_backup_drive_dir": "/Photo/sd2drive/",
+                                              "sony_db_after_delete": "delete"}, status=200)
         _, prep = await self.api("POST", "/devices/ABCD-1234/delete-originals/prepare",
                                  {"media_types": ["photo"]}, status=200)
         self.assertTrue(prep["allowed"])
@@ -342,6 +343,55 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         flat = {t["name"]: t["value"] for g in out["groups"] for t in g["tags"]}
         self.assertEqual(flat.get("Artist"), "테스트")
         self.assertEqual(flat.get("DateTimeOriginal"), "2026:12:01 11:00:00")
+
+    async def test_delete_originals_updates_sony_db(self):
+        """기본값(update): 소니 DB 를 백업하고 지운 사진 항목만 빼려 한다.
+        테스트 카드의 DB 는 가짜라 고칠 수 없다 → DB 는 그대로, 복구 안내.
+        업로드 뒤 '?' 항목 정리 옵션을 켜도, 읽을 수 없는 DB 는 건드리지 않고 업로드는 정상 끝난다."""
+        self.settings.patch({"sony_db_cleanup_orphans": True})
+        self.insert()
+        await self.wait_for("plan_ready")
+        await self.wait_idle()
+        await self.api("POST", "/jobs", {"device_id": "ABCD-1234"}, status=202)
+        job = await self.wait_for("job_finished")
+        self.assertEqual(job["status"], "done")
+        await self.wait_idle()
+        _, prep = await self.api("POST", "/devices/ABCD-1234/delete-originals/prepare",
+                                 {"media_types": ["photo"]}, status=200)
+        self.assertTrue(any("고칠 수 없어서" in n for n in prep["notes"]), prep["notes"])
+        bnp = (self.card / "AVF_INFO/AVIN0001.BNP").read_bytes()
+        await self.api("POST", "/devices/ABCD-1234/delete-originals", {"confirm_token": prep["confirm_token"]},
+                       status=202)
+        done = await self.wait_for("card_tool_finished")
+        self.assertTrue(done["ok"], done)
+        self.assertEqual(done["result"]["deleted"], prep["delete_count"])
+        self.assertEqual(done["result"]["sony_db_updated"], 0)
+        self.assertEqual((self.card / "AVF_INFO/AVIN0001.BNP").read_bytes(), bnp)    # DB 는 그대로
+        self.assertTrue(any("Recover Image DB" in n for n in done["result"]["notes"]), done["result"]["notes"])
+        _, bl = await self.api("GET", "/sony-db/backups?device_id=ABCD-1234", status=200)
+        self.assertEqual(len(bl["backups"]), 1)                                     # 고치기 전에 백업
+
+    async def test_plan_while_planning_waits(self):
+        """미리보기를 나갔다 바로 다시 들어와도(계획 중에 같은 요청) 409 가 아니라 결과를 받는다."""
+        self.settings.patch({"auto_start": False})
+        self.insert()
+        await self.wait_for("plan_ready")
+        await self.wait_idle()
+        body = {"overrides": {"media_types": ["photo"]}}
+        first = asyncio.ensure_future(self.api("POST", "/devices/ABCD-1234/plan", body))
+        while "ABCD-1234" not in self.m._planning:
+            await asyncio.sleep(0.005)
+        (s2, p2), (s1, p1) = await asyncio.gather(self.api("POST", "/devices/ABCD-1234/plan", body), first)
+        self.assertEqual((s1, s2), (200, 200), (p1, p2))
+        self.assertEqual(p1["job_id"], p2["job_id"])
+        # 옵션이 다르면 끝난 뒤 새로 계획
+        first = asyncio.ensure_future(self.api("POST", "/devices/ABCD-1234/plan", body))
+        while "ABCD-1234" not in self.m._planning:
+            await asyncio.sleep(0.005)
+        s3, p3 = await self.api("POST", "/devices/ABCD-1234/plan", {"overrides": {"media_types": ["video"]}})
+        await first
+        self.assertEqual(s3, 200, p3)
+        self.assertEqual(p3["overrides"], {"media_types": ["video"]})
 
     async def test_busy_and_unknown_device(self):
         _, e = await self.api("POST", "/devices/NOPE/format/prepare", {}, status=404)

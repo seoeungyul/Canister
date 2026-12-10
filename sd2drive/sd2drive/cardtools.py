@@ -129,6 +129,20 @@ async def _format_fake(dev: DeviceInfo, label: str) -> str:
     return new_uuid
 
 
+def unchanged(root: str, files: list) -> list:
+    """prepare 때와 크기·수정 시각이 같은 파일만 (실제로 지워질 것들)."""
+    out = []
+    for f in files:
+        rel, _kind, size, mtime = f
+        try:
+            st = os.stat(media.card_path(root, rel))
+        except OSError:
+            continue
+        if st.st_size == size and abs(st.st_mtime - mtime) <= 1e-3:
+            out.append(f)
+    return out
+
+
 def delete_originals(root: str, files: list[tuple[str, str, int, float]]) -> dict:
     """백업 확인된 파일만 지운다. 크기·수정 시각이 prepare 때와 다르면 건너뛴다. 폴더는 남긴다."""
     deleted, skipped, failed = [], [], []

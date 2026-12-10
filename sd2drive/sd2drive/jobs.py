@@ -94,6 +94,7 @@ class JobManager:
         self._bg: set[asyncio.Task] = set()
         self.suppressed_disks: set[str] = set()
         self.detector = None    # __main__ 에서 연결 (포맷 뒤 rescan 용)
+        self._planning: dict[str, asyncio.Future] = {}     # 카드별 진행 중인 계획 (끝나면 결과가 채워짐)
 
     # ------------------------------------------------------------------ 기본
     def start(self) -> None:
@@ -291,7 +292,21 @@ class JobManager:
 
     # ------------------------------------------------------------------ 계획
     async def _plan(self, card: Card, job_id: str) -> bool:
-        """job_files 를 채우고 요약을 저장한다. 실패하면 False."""
+        """job_files 를 채우고 요약을 저장한다. 실패하면 False.
+        진행 중에는 self._planning 에 등록해서, 같은 카드의 계획 요청이 409 대신 기다릴 수 있게 한다."""
+        fut = asyncio.get_running_loop().create_future()
+        self._planning[card.id] = fut
+        ok = False
+        try:
+            ok = await self._plan_inner(card, job_id)
+            return ok
+        finally:
+            if self._planning.get(card.id) is fut:
+                del self._planning[card.id]
+            if not fut.done():
+                fut.set_result(ok)
+
+    async def _plan_inner(self, card: Card, job_id: str) -> bool:
         job = self.db.get_job(job_id)
         settings = job["settings"]
         self._set_state("planning", {"device_id": card.id, "job_id": job_id})
@@ -384,9 +399,23 @@ class JobManager:
         """POST /devices/{id}/plan"""
         card = self._card(device_id)
         ov = config.validate_patch(overrides or {}, config.OVERRIDABLE)
-        if self.op_lock.locked():
+        # 같은 카드를 이미 계획 중이면 (앱이 화면을 나갔다 다시 들어온 경우 등) 409 대신 끝날 때까지 기다린다
+        pending = self._planning.get(card.id)
+        if pending is not None:
+            await asyncio.shield(pending)
+            planned = self._planned_job(card.id)
+            if planned and planned.get("summary") and (planned["overrides"] or {}) == ov:
+                return self.plan_api(planned)
+            # 계획 뒤에 이어지는 짧은 작업(백업 상태 확인 등)이 잠금을 잡고 있을 수 있다: 잠깐 기다린다
+            try:
+                await asyncio.wait_for(self.op_lock.acquire(), 30)
+            except asyncio.TimeoutError:
+                raise device_busy()
+        elif self.op_lock.locked():
             raise device_busy()
-        async with self.op_lock:
+        else:
+            await self.op_lock.acquire()
+        try:
             try:
                 await self._ensure_mounted(card)
                 old = self._planned_job(card.id)
@@ -400,6 +429,8 @@ class JobManager:
                 self.current = None
                 if self.state not in ("error",):
                     self._set_state(self._idle_state())
+        finally:
+            self.op_lock.release()
         if not ok:
             raise ApiError(500, "plan_failed", "계획을 세우지 못했습니다.")
         return self.plan_api(self.db.get_job(job_id))
@@ -535,6 +566,9 @@ class JobManager:
         self.bus.emit("job_finished", final)
         log.info("작업 %s 종료: %s (%s/%s 파일)", job_id, status, counts.files_done, counts.files_total)
 
+        if status == "done" and self.settings["sony_db_cleanup_orphans"] and card.sony_db_present \
+                and not card.removed:
+            await self._cleanup_sony_orphans(card, cur)
         if status in ("done", "partial") and settings.get("auto_eject", self.settings["auto_eject"]) \
                 and not card.removed:
             await self._eject(card)
@@ -546,6 +580,28 @@ class JobManager:
             if ecode:
                 self._emit_error(ecode, emsg or "", job_id=job_id, device_id=card.id)
             self._set_state("error", cur)
+
+    async def _cleanup_sony_orphans(self, card: Card, cur: dict) -> dict | None:
+        """업로드 뒤 (옵션): 소니 DB 의 '?' 항목 정리. 먼저 읽기만 해서 정리할 게 있을 때만 백업·쓰기."""
+        loop = asyncio.get_running_loop()
+        try:
+            from . import sonyidb
+            st = await loop.run_in_executor(None, sonyidb.status, card.mountpoint)
+            if not st["orphans"]:
+                return None
+            self._set_state("finishing", cur)
+            await self._sony_backup(card, "before_orphan_cleanup")
+            async with self.mounter.rw(card.info) as root:
+                res = await loop.run_in_executor(None, sonydb.cleanup_orphans, root)
+        except Exception as e:
+            log.warning("소니 DB '?' 항목 정리 실패: %s", e)
+            return None
+        if res["reason"]:
+            log.warning("소니 DB '?' 항목은 그대로 둠: %s", res["reason"])
+        else:
+            log.info("소니 DB '?' 항목 %d개 정리 (한쪽만 없는 RAW+JPEG %d개는 그대로)", res["updated"], res["partial"])
+        self.bus.emit("sony_db_cleaned", {"device_id": card.id, **res})
+        return res
 
     async def _upload_loop(self, card: Card, job: dict, cur: dict) -> tuple[str, str | None, str | None]:
         """('ok'|'cancelled'|'error', error_code, message)"""
@@ -806,7 +862,17 @@ class JobManager:
                 allowed, blocked = False, "nothing_to_delete"
             if missing:
                 resp["notes"].append(f"Drive 백업이 확인되지 않은 {missing}개는 지우지 않고 남깁니다.")
-            if self.settings["sony_db_after_delete"] == "delete":
+            mode = self.settings["sony_db_after_delete"]
+            if mode == "update" and card.sony_db_present and files:
+                todo, reason = await asyncio.get_running_loop().run_in_executor(
+                    None, sonydb.plan_update, card.mountpoint, [f[0] for f in files])
+                if reason:
+                    resp["notes"].append(f"소니 DB는 고칠 수 없어서 그대로 둡니다 ({reason}).")
+                    resp["notes"].append(sonydb.NOTE_REPAIR)
+                elif todo:
+                    resp["notes"].append(f"소니 DB를 백업하고, 지울 파일의 항목 {len(todo)}개를 DB에서 뺍니다 "
+                                         "(이미 없는 파일의 항목도 함께). 카메라 재생 화면에 '?'로 남지 않아요.")
+            elif mode == "delete":
                 resp["notes"].append("삭제 후 소니 DB를 백업하고 지워서 카메라가 새로 만들게 합니다.")
             else:
                 resp["notes"].append(sonydb.NOTE_REPAIR)
@@ -988,9 +1054,20 @@ class JobManager:
         files = [tuple(f) for f in p["files"]]
         self._tool_progress(act, card, "deleting", f"{len(files)}개 파일 삭제 중", total=len(files))
         sony = None
+        idb = None
+        mode = self.settings["sony_db_after_delete"]
         async with self.mounter.rw(card.info) as root:
+            if mode == "update" and card.sony_db_present:
+                # DB 와 카드가 어긋나지 않게: 실제로 지울 파일만 DB 에서 빼고, 그 파일만 지운다
+                files = await loop.run_in_executor(None, cardtools.unchanged, root, files)
+                self._tool_progress(act, card, "sonydb", "소니 DB 백업 후 고치는 중")
+                await self._sony_backup(card, "before_delete_originals")
+                idb = await loop.run_in_executor(None, sonydb.update_for_delete, root, [f[0] for f in files])
+                if idb["reason"]:
+                    log.warning("소니 DB는 그대로 둠: %s", idb["reason"])
+                self._tool_progress(act, card, "deleting", f"{len(files)}개 파일 삭제 중", total=len(files))
             res = await loop.run_in_executor(None, cardtools.delete_originals, root, files)
-            if self.settings["sony_db_after_delete"] == "delete" and card.sony_db_present:
+            if mode == "delete" and card.sony_db_present:
                 self._tool_progress(act, card, "sonydb", "소니 DB 백업 후 정리 중")
                 await self._sony_backup(card, "after_delete_originals")
                 groups = [g for g, spec in self.profiles.groups.items()
@@ -999,9 +1076,17 @@ class JobManager:
                 sony = await loop.run_in_executor(None, sonydb.delete_groups, root, self.profiles, groups)
         self._mark_backup_stale(card.id)
         card.sony_db_present = await loop.run_in_executor(None, self._quick_sony_present, card.mountpoint)
-        notes = [sonydb.NOTE_DELETE] if sony else [sonydb.NOTE_REPAIR]
+        if sony:
+            notes = [sonydb.NOTE_DELETE]
+        elif idb and idb["updated"] and not res["failed_count"]:
+            notes = [sonydb.NOTE_UPDATED]
+        elif idb and idb["reason"]:
+            notes = [f"소니 DB는 고칠 수 없어서 그대로 뒀어요 ({idb['reason']}).", sonydb.NOTE_REPAIR]
+        else:
+            notes = [sonydb.NOTE_REPAIR]
         log.info("원본 삭제: %d개, %d 바이트", res["deleted"], res["freed_bytes"])
-        return {**res, "sony_db": ({"deleted": len(sony["deleted"])} if sony else None), "notes": notes}
+        return {**res, "sony_db": ({"deleted": len(sony["deleted"])} if sony else None),
+                "sony_db_updated": idb["updated"] if idb else 0, "notes": notes}
 
     async def _do_sonydb_delete(self, card: Card, p: dict) -> dict:
         act = "sonydb_delete"

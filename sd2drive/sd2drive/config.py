@@ -100,10 +100,11 @@ SCHEMA: list[dict[str, Any]] = [
      "label": "속도 제한", "description": "예: 2M (비우면 제한 없음)",
      "pattern": r"^\d+(\.\d+)?[BKMGbkmg]?$"},
 
-    {"key": "sony_db_after_delete", "group": "originals", "type": "enum", "default": "delete",
+    {"key": "sony_db_after_delete", "group": "originals", "type": "enum", "default": "update",
      "label": "원본 삭제 후 소니 DB",
      "description": "카드 도구의 원본 삭제 뒤 소니 이미지 DB 처리 (항상 백업 후 처리)",
-     "options": [_opt("delete", "백업 후 삭제(카메라가 새로 만듦)"), _opt("keep", "그대로 둠")]},
+     "options": [_opt("update", "지운 사진만 DB에서 빼기(재생 화면에 '?'가 남지 않음, 지원되는 카드만)"),
+                 _opt("delete", "백업 후 삭제(카메라가 새로 만듦)"), _opt("keep", "그대로 둠")]},
 
     {"key": "offline_policy", "group": "network", "type": "enum", "default": "retry",
      "label": "네트워크 끊김", "description": "업로드 중 네트워크가 끊겼을 때",
@@ -130,6 +131,9 @@ SCHEMA: list[dict[str, Any]] = [
      "nullable": True, "label": "소니 DB 백업 Drive 폴더",
      "description": "Drive 최상위 기준 경로. 비우면 <Drive 최상위 폴더>/_sonydb_backup",
      "pattern": r"^[^\\:*?\"<>|]{1,200}$"},
+    {"key": "sony_db_cleanup_orphans", "group": "cardtools", "type": "bool", "default": False,
+     "label": "업로드 뒤 소니 DB '?' 항목 정리",
+     "description": "업로드가 다 끝나면 소니 DB를 백업하고, 카드에 파일이 없어 카메라에 '?'로 보이는 항목을 DB에서 뺍니다"},
     {"key": "sonydb_backup_keep", "group": "cardtools", "type": "int", "default": 10, "min": 1, "max": 100,
      "label": "카드별 백업 보관 개수", "description": ""},
 

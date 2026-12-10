@@ -207,6 +207,10 @@ private fun MainScaffold(pendingPair: String?, onPendingConsumed: () -> Unit) {
         },
     ) { pad ->
         val offline = live.conn == Conn.OFFLINE && route != Routes.PAIR && !dash && !route.orEmpty().startsWith("settings/app")
+        val hasPi = repo.target.collectAsState().value?.demo == false
+        Column(Modifier.padding(top = if (dash) 0.dp else pad.calculateTopPadding())) {
+            dev.seo1.canister.ui.components.LocalNetworkGate(active = hasPi && !dash, onGranted = { repo.restart() })
+        }
         if (offline && live.syncedAt == 0L) {
             // 한 번도 받아 본 게 없으면 보여 줄 것도 없다: 화면 전체로 안내
             OfflineState(

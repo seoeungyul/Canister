@@ -474,4 +474,7 @@
     <string name="send_edit_note">EXIF를 바꾸는 파일은 Drive 안 복사 대신 카드에서 다시 올려요</string>
     <string name="send_go">%1$d개 보내기</string>
     <string name="send_bad_number">숫자를 입력해 주세요</string>
+    <string name="lan_title">로컬 네트워크 권한이 필요해요</string>
+    <string name="lan_text">Android 17부터 Pi에 연결하려면 \'주변 기기\'의 로컬 네트워크 권한을 허용해야 해요. 없으면 연결이 끊긴 뒤 다시 붙지 못해요.</string>
+    <string name="lan_allow">권한 허용</string>
 </resources>

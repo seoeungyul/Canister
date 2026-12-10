@@ -76,6 +76,7 @@
 | `backup_status` | 진행 중 `{ device_id, running: true, phase: "scanning"\|"drive"\|"comparing", ... }`, 끝 `{ device_id, running: false, result }`, 실패 `{ device_id, running: false, error, message }` |
 | `card_tool_progress` | `{ action, device_id, phase, message, total? }` |
 | `card_tool_finished` | `{ action, device_id, ok, result, error }` |
+| `sony_db_cleaned` | `{ device_id, updated, partial, reason }` (설정 `sony_db_cleanup_orphans` 가 켜져 있을 때 업로드 뒤) |
 | `error` | `{ code, message, at, device_id?, job_id?, will_retry? }` |
 | `log` | `{ time, level, logger, message }` (INFO 이상) |
 | `settings_changed` | `{ changed: [키...] \| "all" }` |
@@ -240,6 +241,10 @@ exiftool 이 없으면 `501 exiftool_missing`.
 ---
 
 ## 4. 소니 이미지 DB
+
+원본 삭제 때 DB 처리는 설정 `sony_db_after_delete`: `update`(지운 파일 항목만 DB(AVF_INFO)에서 뺌, 이미 없는 파일의 `?` 항목도 함께,
+못 고치면 그대로 두고 Recover Image DB 안내) / `delete`(백업 후 DB 삭제) / `keep`. 어느 쪽이든 먼저 백업한다.
+항목 빼기는 `sd2drive/sonyidb.py` (idb/sonyidb.py 사본) 로 한다. 결과의 `sony_db_updated` 는 뺀 항목 수.
 
 ### `GET /devices/{id}/sony-db`
 ```json

@@ -1,6 +1,8 @@
 """소니 이미지 DB 탐지 / 백업 / 삭제 / 되돌리기 (명세 §7.2).
 
 생성·수리는 하지 않는다 (소니 독자 포맷). 카메라의 Recover Image DB 를 안내만 한다.
+예외: 원본 삭제 때 지운 사진 항목만 DB(AVF_INFO)에서 빼는 것은 sonyidb 로 한다 (update_for_delete).
+sonyidb.py 는 idb/sonyidb.py 를 그대로 복사한 것이다. 고칠 때는 idb 쪽을 고치고 다시 복사한다.
 경로 정의는 sonydb_profiles.json 에 있다.
 """
 
@@ -10,6 +12,7 @@ import io
 import json
 import logging
 import os
+from struct import error as struct_error
 import tarfile
 import time
 from datetime import datetime
@@ -24,6 +27,72 @@ MANIFEST = "sd2drive-manifest.json"
 
 NOTE_DELETE = "카메라에 카드를 넣으면 이미지 DB 생성을 물어봅니다. '확인'을 선택하세요."
 NOTE_REPAIR = "DB를 새로 만들거나 수리하려면 카메라에서 MENU → Recover Image DB 를 사용하세요."
+NOTE_UPDATED = "소니 DB에서 지운 사진 항목도 함께 뺐어요. 카메라 재생 화면에 '?'로 남지 않아요."
+AVF_FILES = ("AVIN0001.INP", "AVIN0001.BNP", "PRV00001.BIN")
+
+
+def plan_update(root: str, rels: list[str]) -> tuple[list[str] | None, str | None]:
+    """원본 삭제 때 DB 를 같이 고칠 수 있는지. (고칠 사진 목록, None) 또는 (None, 못 고치는 이유).
+    AVF_INFO 가 없으면 ([], None)."""
+    from . import sonyidb
+    try:
+        return sonyidb.plan(root, rels), None
+    except sonyidb.PlanError as e:
+        return None, str(e)
+    except (OSError, ValueError, IndexError, struct_error) as e:
+        return None, f"DB를 읽지 못함: {e}"
+
+
+def update_for_delete(root: str, rels: list[str]) -> dict:
+    """rels(지울 파일) 의 사진 항목을 DB 에서 뺀다. 파일을 지우기 전에 부른다.
+    못 고치면 DB 는 그대로 두고 {"updated": 0, "reason": ...}. 쓰다가 실패하면 원래 바이트로 되돌린다."""
+    from . import sonyidb
+    todo, reason = plan_update(root, rels)
+    if todo is None:
+        return {"updated": 0, "reason": reason}
+    if not todo:
+        return {"updated": 0, "reason": None}
+    return _apply_safely(root, todo)
+
+
+def cleanup_orphans(root: str) -> dict:
+    """카드에 파일이 없어 카메라에 '?' 로 보이는 DB 항목만 뺀다.
+    {"updated": 뺀 수, "partial": RAW+JPEG 중 한쪽만 없어 못 고친 수, "reason": 못 고친 이유}"""
+    from . import sonyidb
+    try:
+        st = sonyidb.status(root)
+    except (OSError, ValueError, IndexError, struct_error) as e:
+        return {"updated": 0, "partial": 0, "reason": f"DB를 읽지 못함: {e}"}
+    partial = len(st["partial"])
+    if not st["orphans"]:
+        return {"updated": 0, "partial": partial, "reason": None}
+    todo, reason = plan_update(root, [])
+    if todo is None:
+        return {"updated": 0, "partial": partial, "reason": reason}
+    return {**_apply_safely(root, todo), "partial": partial}
+
+
+def _apply_safely(root: str, todo: list[str]) -> dict:
+    """apply 하다 실패하면 원래 바이트로 되돌린다."""
+    from . import sonyidb
+    avf = os.path.join(root, "AVF_INFO")
+    before = {}
+    for n in AVF_FILES:
+        p = os.path.join(avf, n)
+        if os.path.isfile(p):
+            with open(p, "rb") as fh:
+                before[n] = fh.read()
+    try:
+        sonyidb.apply(root, todo)
+    except Exception as e:
+        log.exception("소니 DB 고치기 실패, 원래대로 되돌림")
+        for n, data in before.items():
+            with open(os.path.join(avf, n), "wb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+        return {"updated": 0, "reason": f"DB를 고치다 실패해서 원래대로 되돌림: {e}"}
+    return {"updated": len(todo), "reason": None}
 
 
 def _walk_group(root: str, profiles: Profiles, group: str) -> list[dict]:
