@@ -1056,6 +1056,8 @@ class JobManager:
                                                   "missing_by_type", "missing_excluded", "missing_excluded_bytes",
                                                   "ignored", "checked_at", "stale") if k in bs} if bs else None),
             "planned_job_id": planned["id"] if planned else None,
+            # 계획대로라면 올릴 파일 수. 0 이면 "시작 대기"가 아니라 백업이 끝난 것으로 보여 준다
+            "planned_upload_files": ((planned.get("summary") or {}).get("upload_files") if planned else None),
             "last_job": ({"id": last["id"], "status": last["status"], "finished_at": last["finished_at"]}
                          if last else None),
             "inserted_at": card.inserted_at,

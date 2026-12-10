@@ -425,4 +425,6 @@
     <string name="missing_all_excluded">업로드 설정에서 뺀 파일이라 업로드 미리보기에는 안 나와요.</string>
     <string name="missing_some_excluded">그중 %1$d개는 업로드 설정에서 뺀 파일이라 업로드 미리보기에 안 나와요.</string>
     <string name="excluded_sample">업로드 설정에서 뺀 파일 보기</string>
+    <string name="dash_done">백업 완료</string>
+    <string name="dash_done_excluded">올릴 파일 %1$d개는 모두 Drive에 있어요 · 업로드 설정에서 뺀 파일 %2$d개 제외</string>
 </resources>

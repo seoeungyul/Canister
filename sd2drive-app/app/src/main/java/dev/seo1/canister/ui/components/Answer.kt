@@ -87,7 +87,9 @@ fun answerFor(live: Live): Answer {
     if (s in setOf("detected", "mounting", "planning")) {
         return Answer(Tone.PROGRESS, null, stateLabel(s), stringResource(R.string.dash_preparing), device?.displayName, 0f, device = device)
     }
-    if (s == "awaiting_start") {
+    // 계획은 섰지만 올릴 게 하나도 없으면 "시작 대기"가 아니다: 아래 백업 상태로 답한다
+    val nothingToUpload = s == "awaiting_start" && p == null && device?.planned_upload_files == 0
+    if (s == "awaiting_start" && !nothingToUpload) {
         return Answer(
             Tone.NEUTRAL, Icons.Filled.SdCard, stateLabel(s), stringResource(R.string.dash_wait_start),
             p?.let { stringResource(R.string.dash_planned, it.files_total, formatBytes(it.bytes_total)) }
@@ -132,6 +134,11 @@ fun answerFor(live: Live): Answer {
                 Tone.SAFE, Icons.Filled.CheckCircle, device.displayName, stringResource(R.string.dash_safe),
                 stringResource(R.string.dash_safe_detail, bs.total) +
                     if (bs.ignored > 0) " · " + stringResource(R.string.dash_ignored, bs.ignored) else "",
+                1f, steps, device = device,
+            )
+            bs != null && bs.computed && excludedMissing(bs) >= bs.missing -> Answer(
+                Tone.SAFE, Icons.Filled.CheckCircle, device.displayName, stringResource(R.string.dash_done),
+                stringResource(R.string.dash_done_excluded, bs.total - bs.missing, bs.missing),
                 1f, steps, device = device,
             )
             bs != null && bs.computed -> Answer(

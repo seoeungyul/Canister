@@ -1,5 +1,6 @@
 package dev.seo1.canister.ui.dashboard
 
+import dev.seo1.canister.ui.components.excludedMissing
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -382,10 +383,11 @@ private fun OtherCards(live: Live, shown: Device?, modifier: Modifier) {
                         bs == null || !bs.computed -> stringResource(R.string.dash_not_checked)
                         bs.stale -> stringResource(R.string.dash_stale)
                         bs.missing == 0 -> stringResource(R.string.dash_safe)
+                        excludedMissing(bs) >= bs.missing -> stringResource(R.string.dash_done)
                         else -> stringResource(R.string.dash_unsafe_detail, bs.missing, formatBytes(bs.missing_bytes))
                     },
                     style = MaterialTheme.typography.titleMedium,
-                    color = if (bs != null && bs.computed && bs.missing > 0) WarnAccentDark else cs.onSurfaceVariant,
+                    color = if (bs != null && bs.computed && bs.missing - excludedMissing(bs) > 0) WarnAccentDark else cs.onSurfaceVariant,
                 )
             }
         }

@@ -303,7 +303,8 @@ private fun ErrorCard(issue: Issue, onRetry: (() -> Unit)?, onDetail: (() -> Uni
 @Composable
 private fun DeviceCard(d: Device, live: Live, onPreview: () -> Unit, onTools: () -> Unit) {
     val bs = d.backup_status
-    val warn = bs != null && bs.missing > 0
+    // 업로드 설정에서 뺀 파일만 없으면 경고가 아니다 (올릴 건 다 올라감)
+    val warn = bs != null && bs.missing - excludedMissing(bs) > 0
     val busyHere = live.currentDeviceId == d.id && (live.state in PiState.UPLOADING || live.state in PiState.BUSY_CARD)
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -338,8 +339,8 @@ private fun DeviceCard(d: Device, live: Live, onPreview: () -> Unit, onTools: ()
                 )
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.backed_of_total, bs.total, bs.backed_up), fontWeight = FontWeight.SemiBold)
-                    if (warn) Text(stringResource(R.string.unbacked_n_bytes, bs.missing, formatBytes(bs.missing_bytes)), style = MaterialTheme.typography.bodyMedium)
-                    val ex = if (warn) excludedMissing(bs) else 0
+                    if (bs.missing > 0) Text(stringResource(R.string.unbacked_n_bytes, bs.missing, formatBytes(bs.missing_bytes)), style = MaterialTheme.typography.bodyMedium)
+                    val ex = excludedMissing(bs)
                     if (ex > 0) {
                         Text(
                             if (ex >= bs.missing) stringResource(R.string.missing_all_excluded) else stringResource(R.string.missing_some_excluded, ex),

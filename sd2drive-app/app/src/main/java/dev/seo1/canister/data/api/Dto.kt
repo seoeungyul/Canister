@@ -139,6 +139,8 @@ data class Device(
     val sony_db_present: Boolean = false,
     val backup_status: BackupStatus? = null,
     val planned_job_id: String? = null,
+    /** 계획대로라면 올릴 파일 수 (계획이 없으면 null) */
+    val planned_upload_files: Int? = null,
     val last_job: JobRef? = null,
     val inserted_at: Double? = null,
 ) {
