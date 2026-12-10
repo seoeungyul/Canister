@@ -1051,8 +1051,10 @@ class JobManager:
         d.update({
             "mounted": card.mounted, "ejected": card.ejected, "mount_error": card.mount_error,
             "usage": usage, "cameras": card.cameras, "sony_db_present": card.sony_db_present,
-            "backup_status": ({k: bs.get(k) for k in ("total", "backed_up", "missing", "missing_bytes",
-                                                      "ignored", "checked_at", "stale")} if bs else None),
+            # 홈·대시보드가 쓰는 요약. 예전 결과에 없는 키는 아예 빼서 앱의 기본값을 쓰게 한다
+            "backup_status": ({k: bs[k] for k in ("total", "total_bytes", "backed_up", "missing", "missing_bytes",
+                                                  "missing_by_type", "missing_excluded", "missing_excluded_bytes",
+                                                  "ignored", "checked_at", "stale") if k in bs} if bs else None),
             "planned_job_id": planned["id"] if planned else None,
             "last_job": ({"id": last["id"], "status": last["status"], "finished_at": last["finished_at"]}
                          if last else None),

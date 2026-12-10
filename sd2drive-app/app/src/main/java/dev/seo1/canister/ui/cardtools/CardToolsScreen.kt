@@ -1,5 +1,7 @@
 package dev.seo1.canister.ui.cardtools
 
+import dev.seo1.canister.ui.components.excludedMissing
+import androidx.compose.runtime.rememberUpdatedState
 import dev.seo1.canister.ui.components.Tone
 import dev.seo1.canister.ui.components.toneContainer
 import androidx.compose.foundation.layout.size
@@ -107,8 +109,6 @@ fun CardToolsScreen(
     var backup by remember { mutableStateOf<BackupStatus?>(null) }
     var sony by remember { mutableStateOf<SonyDb?>(null) }
     var backups by remember { mutableStateOf<SonyBackups?>(null) }
-    var settingsTypes by remember { mutableStateOf(listOf("photo", "video")) }
-    var otherFiles by remember { mutableStateOf("skip") }
     var reload by remember { mutableIntStateOf(0) }
     var dialog by remember { mutableStateOf<DialogReq?>(null) }
 
@@ -123,17 +123,14 @@ fun CardToolsScreen(
         repo.call { backupStatus(id) }.onSuccess { backup = it }
         repo.call { sonyDb(id) }.onSuccess { sony = it }
         repo.call { sonyBackups(id) }.onSuccess { backups = it }
-        repo.call { settings() }.onSuccess { s ->
-            s.values["media_types"]?.let { el -> runCatching { el.jsonArray.map { it.jsonPrimitive.content } }.getOrNull() }
-                ?.let { settingsTypes = it }
-            s.values["other_files"]?.jsonPrimitive?.contentOrNull?.let { otherFiles = it }
-        }
     }
+    val currentId by rememberUpdatedState(id)
     LaunchedEffect(Unit) {
         repo.events.collect { ev ->
             when (ev) {
-                is PiEvent.Backup -> if (!ev.ev.running && ev.ev.device_id == selected) {
-                    ev.ev.result?.let { backup = it }
+                is PiEvent.Backup -> if (!ev.ev.running && ev.ev.device_id == currentId) {
+                    // 결과가 이벤트에 없으면(오류 등) 저장된 상태를 다시 읽는다
+                    ev.ev.result?.let { backup = it } ?: reload++
                     ev.ev.message?.let(showMessage)
                 }
                 is PiEvent.ToolFinished -> reload++
@@ -198,7 +195,7 @@ fun CardToolsScreen(
         item {
             BackupSection(
                 bs = backup, running = live.backupRunning[id]?.let { backupPhase(it.phase, it.files_done, it.files_total) },
-                settingsTypes = settingsTypes, otherFiles = otherFiles, enabled = !busy,
+                enabled = !busy,
                 onRefresh = { scope.launch { repo.call { refreshBackupStatus(id) }.onFailure { showMessage(errorMessage(ctx, it)) } } },
             )
         }
@@ -445,8 +442,6 @@ private fun reasonLabel(r: String) = when (r) {
 private fun BackupSection(
     bs: BackupStatus?,
     running: String?,
-    settingsTypes: List<String>,
-    otherFiles: String,
     enabled: Boolean,
     onRefresh: () -> Unit,
 ) {
@@ -464,18 +459,15 @@ private fun BackupSection(
                 LabelValue(stringResource(R.string.backed_up), bs.backed_up.toString())
                 LabelValue(stringResource(R.string.not_backed_up), "${bs.missing} · ${formatBytes(bs.missing_bytes)}")
                 bs.missing_by_type.forEach { (k, v) ->
-                    val excluded = when (k) {
-                        "photo", "video" -> k !in settingsTypes
-                        "other" -> otherFiles == "skip"
-                        else -> false
-                    }
-                    Text(
-                        stringResource(R.string.missing_type_line, kindLabel(k), v.count) +
-                            if (excluded) " " + stringResource(R.string.excluded_by_settings) else "",
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Text(stringResource(R.string.missing_type_line, kindLabel(k), v.count), fontWeight = FontWeight.SemiBold)
                 }
-                if (bs.missing > 0 && bs.missing_by_type.keys == setOf("other")) {
+                val ex = excludedMissing(bs)
+                if (ex > 0) {
+                    // 업로드 미리보기에 안 나오는 이유를 여기서 말해 준다
+                    Text(
+                        if (ex >= bs.missing) stringResource(R.string.missing_all_excluded) else stringResource(R.string.missing_some_excluded, ex),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                     Text(stringResource(R.string.ignore_hint), style = MaterialTheme.typography.bodySmall)
                 }
                 if (bs.ignored > 0) {
@@ -484,6 +476,9 @@ private fun BackupSection(
                 LabelValue(stringResource(R.string.checked_at), formatTime(bs.checked_at))
                 if (bs.stale) Text(stringResource(R.string.backup_stale), style = MaterialTheme.typography.bodySmall)
                 ExpandableList(stringResource(R.string.unbacked_sample), bs.missing_sample)
+                if (bs.missing_excluded_sample.isNotEmpty()) {
+                    ExpandableList(stringResource(R.string.excluded_sample), bs.missing_excluded_sample)
+                }
             }
         }
         if (running != null) {

@@ -165,6 +165,14 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prep["backup_status"]["missing"], 1)
         self.assertIn("other", prep["backup_status"]["missing_by_type"])
         self.assertEqual(prep["backup_status"]["missing_sample"], ["notes.txt"])
+        # 기타 파일은 업로드 설정에서 빠져 있으므로 "설정에서 빠진 없는 파일"로도 센다
+        self.assertEqual(prep["backup_status"]["missing_excluded"], 1)
+        self.assertEqual(prep["backup_status"]["missing_excluded_sample"], ["notes.txt"])
+        # 홈·대시보드가 보는 기기 목록 요약에도 같이 실린다
+        _, devs = await self.api("GET", "/devices", status=200)
+        dev = next(d for d in devs["devices"] if d["id"] == "ABCD-1234")
+        self.assertEqual(dev["backup_status"]["missing_excluded"], 1)
+        self.assertIn("other", dev["backup_status"]["missing_by_type"])
         _, e = await self.api("POST", "/devices/ABCD-1234/format", {"confirm_token": prep["confirm_token"]})
         self.assertEqual(e["error"]["code"], "invalid_token")
 

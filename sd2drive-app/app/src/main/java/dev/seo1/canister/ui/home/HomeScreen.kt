@@ -1,5 +1,6 @@
 package dev.seo1.canister.ui.home
 
+import dev.seo1.canister.ui.components.excludedMissing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.WarningAmber
@@ -338,6 +339,13 @@ private fun DeviceCard(d: Device, live: Live, onPreview: () -> Unit, onTools: ()
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.backed_of_total, bs.total, bs.backed_up), fontWeight = FontWeight.SemiBold)
                     if (warn) Text(stringResource(R.string.unbacked_n_bytes, bs.missing, formatBytes(bs.missing_bytes)), style = MaterialTheme.typography.bodyMedium)
+                    val ex = if (warn) excludedMissing(bs) else 0
+                    if (ex > 0) {
+                        Text(
+                            if (ex >= bs.missing) stringResource(R.string.missing_all_excluded) else stringResource(R.string.missing_some_excluded, ex),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     if (bs.stale) Text(stringResource(R.string.backup_stale), style = MaterialTheme.typography.bodySmall)
                 }
             }

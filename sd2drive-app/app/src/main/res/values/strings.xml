@@ -420,4 +420,9 @@
     <string name="format_needs_backup">Drive에 없는 파일이 %1$d개 있어요. 포맷하려면 먼저 올려야 해요.</string>
     <string name="ejected_missing">카드를 분리했어요. Drive에 없는 파일이 %1$d개 있어요.</string>
     <string name="offline_banner_text">아래는 마지막으로 받은 내용이에요. 휴대폰과 Pi가 같은 와이파이인지 확인해 주세요.</string>
+    <string name="dash_action_excluded">업로드 설정에서 뺀 파일이라 업로드 미리보기에는 안 나와요. 필요 없으면 무시 목록에 넣고, 올리려면 Pi 설정에서 켜 주세요</string>
+    <string name="dash_action_upload_some">업로드 미리보기로 %1$d개를 올려 주세요. 나머지 %2$d개는 업로드 설정에서 뺀 파일이에요</string>
+    <string name="missing_all_excluded">업로드 설정에서 뺀 파일이라 업로드 미리보기에는 안 나와요.</string>
+    <string name="missing_some_excluded">그중 %1$d개는 업로드 설정에서 뺀 파일이라 업로드 미리보기에 안 나와요.</string>
+    <string name="excluded_sample">업로드 설정에서 뺀 파일 보기</string>
 </resources>

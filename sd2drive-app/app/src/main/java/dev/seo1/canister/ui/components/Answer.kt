@@ -161,10 +161,26 @@ private fun missingDetail(bs: BackupStatus): String {
     return "$base · $kinds"
 }
 
+/**
+ * 없는 파일 중 업로드 설정에서 빠진 수. 이 파일들은 업로드 미리보기에 나오지 않으므로
+ * "미리보기로 올려 주세요"라고 하면 안 된다. (예전 Pi 는 값을 안 주므로 기타 파일만 있을 때로 짐작)
+ */
+fun excludedMissing(bs: BackupStatus): Int = when {
+    bs.missing_excluded > 0 -> bs.missing_excluded.coerceAtMost(bs.missing)
+    bs.missing_by_type.isNotEmpty() && bs.missing_by_type.keys == setOf("other") -> bs.missing
+    else -> 0
+}
+
 @Composable
-private fun missingAction(bs: BackupStatus): String =
-    if (bs.missing_by_type.isNotEmpty() && bs.missing_by_type.keys == setOf("other")) stringResource(R.string.dash_action_ignore)
-    else stringResource(R.string.dash_action_upload)
+private fun missingAction(bs: BackupStatus): String {
+    val ex = excludedMissing(bs)
+    val up = bs.missing - ex
+    return when {
+        up <= 0 -> stringResource(R.string.dash_action_excluded)
+        ex > 0 -> stringResource(R.string.dash_action_upload_some, up, ex)
+        else -> stringResource(R.string.dash_action_upload)
+    }
+}
 
 /** 확인용 JPG 를 뺀 원본 진행 (done, total) */
 fun originals(p: Progress): Pair<Int, Int> {

@@ -98,6 +98,7 @@ class DemoBackend(private val scope: CoroutineScope) : PiBackend {
         model = "Card Reader", mounted = true, usage = Usage(128 * gb, 14 * gb, 114 * gb),
         cameras = listOf("SONY ILCE-7M2", "SONY ILCE-5100"), sony_db_present = true,
         backup_status = BackupStatus(total = 812, total_bytes = 14 * gb, backed_up = 790, missing = 22, missing_bytes = 3 * gb,
+            missing_excluded = 3, missing_excluded_bytes = 4096, missing_excluded_sample = listOf("PRIVATE/SONY/LOG.TXT"),
             missing_by_type = mapOf("video" to CountBytes(19, 3 * gb), "other" to CountBytes(3, 4096)),
             checked_at = now(), stale = false),
         inserted_at = now(),

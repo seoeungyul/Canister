@@ -62,22 +62,27 @@ async def compute(*, root: str, device_id: str, lineage: list[str], card_label: 
     # 1) 카드 전체 계획 (scope=all)
     report("scanning")
 
-    def scan() -> list[CardEntry]:
-        ctx = PlanContext(
+    def new_ctx() -> PlanContext:
+        return PlanContext(
             root=root, device_id=device_id, card_label=card_label, settings=settings, profiles=profiles,
             meta_cache_get=lambda r, s, m: db.meta_get(device_id, r, s, m),
             meta_cache_put=lambda r, s, m, dt, cam: db.meta_put(device_id, r, s, m, dt, cam),
             should_stop=should_stop)
+
+    def scan() -> tuple[list[CardEntry], set[str]]:
+        # 업로드 설정(종류·확장자·기타 파일 등)으로 올릴 파일. 백업 상태는 카드 전체를 보지만,
+        # 설정에서 뺀 파일은 업로드 미리보기에 나오지 않으므로 따로 알려 줘야 한다.
+        uploadable = {p.src_rel for p in plan_card(new_ctx(), scope="upload")}
         out = []
-        for p in plan_card(ctx, scope="all"):
+        for p in plan_card(new_ctx(), scope="all"):
             cands = [f"{drive_dir(p.kind, p.dest_dir, settings)}/{p.dest_name}"]
             for d in db.upload_dests(lineage, p.src_rel, p.size, p.mtime):
                 if d not in cands:
                     cands.append(d)
             out.append(CardEntry(p.src_rel, p.kind, p.size, p.mtime, cands))
-        return out
+        return out, uploadable
 
-    entries = await loop.run_in_executor(None, scan)
+    entries, uploadable = await loop.run_in_executor(None, scan)
     if should_stop and should_stop():
         raise asyncio.CancelledError()
     # 사용자가 "백업 필요 없음"으로 정한 파일 (카메라 앱 로그 등): 대조하지 않고 따로 센다
@@ -132,6 +137,7 @@ async def compute(*, root: str, device_id: str, lineage: list[str], card_label: 
         if i % 50 == 0:
             report("comparing", files_done=i + 1, files_total=len(entries))
 
+    excluded = [e for e in missing if e.src_rel not in uploadable]
     last = db.latest_job(lineage, ("done", "partial", "failed", "cancelled", "interrupted", "error"))
     result = {
         "scope": "all",
@@ -143,6 +149,10 @@ async def compute(*, root: str, device_id: str, lineage: list[str], card_label: 
         "missing_bytes": sum(e.size for e in missing),
         "missing_by_type": missing_by_type,
         "missing_sample": [e.src_rel for e in missing[:SAMPLE_MAX]],
+        # 없는 파일 중 업로드 설정에서 빠져 미리보기·업로드에 나오지 않는 것
+        "missing_excluded": len(excluded),
+        "missing_excluded_bytes": sum(e.size for e in excluded),
+        "missing_excluded_sample": [e.src_rel for e in excluded[:SAMPLE_MAX]],
         "ignored": len(ignored),
         "ignored_bytes": sum(e.size for e in ignored),
         "ignored_sample": [e.src_rel for e in ignored[:SAMPLE_MAX]],

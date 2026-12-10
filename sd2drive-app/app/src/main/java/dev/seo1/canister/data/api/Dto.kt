@@ -103,6 +103,10 @@ data class BackupStatus(
     val missing_bytes: Long = 0,
     val missing_by_type: Map<String, CountBytes> = emptyMap(),
     val missing_sample: List<String> = emptyList(),
+    /** 없는 파일 중 업로드 설정에서 빠져 업로드 미리보기에 나오지 않는 것 */
+    val missing_excluded: Int = 0,
+    val missing_excluded_bytes: Long = 0,
+    val missing_excluded_sample: List<String> = emptyList(),
     val ignored: Int = 0,
     val ignored_bytes: Long = 0,
     val ignored_sample: List<String> = emptyList(),
