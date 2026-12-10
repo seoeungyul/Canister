@@ -165,6 +165,34 @@
 
 ---
 
+### 갤러리 / 셀렉
+
+카드는 읽기만 한다. EXIF 수정은 Pi 의 임시 사본에만 하고 그 사본을 올린다.
+
+#### `GET /devices/{id}/media` → `{ device_id, total, items: [{ path, name, kind: photo|video, size, mtime, raw }] }`
+최근 것부터. 마운트가 안 돼 있으면 마운트한다 (다른 작업 중이면 `409 device_busy`).
+
+#### `GET /devices/{id}/media/thumb?path=&size=240` → `image/jpeg`
+size 는 240 / 480 / 1280 / 2560 중 가까운 것. RAW 는 내장 미리보기, 소니 영상은 THMBNL 썸네일로 만든다. 만들 수 없으면 `404 no_thumb`.
+Pi 에 캐시한다 (`/var/lib/sd2drive/thumbs`, 300 MB 를 넘으면 오래된 것부터 지움).
+
+#### `GET /devices/{id}/media/file?path=` → 원본 파일
+`Range` 를 받는다 (영상 스트리밍·탐색). Content-Type 은 확장자로 정한다 (mp4·mov·mts·jpg).
+
+#### `GET /devices/{id}/media/exif?path=` → `{ summary: [{key,label,value}], groups: [{group, tags:[{name,value}]}], editable: {태그: 값}, editable_labels }`
+exiftool 이 없으면 `501 exiftool_missing`.
+
+#### `POST /devices/{id}/select-export` → `202 { started, device_id, dest, files }`
+```json
+{ "files": ["DCIM/100MSDCF/DSC00001.ARW"], "folder": "2026-12 제주",
+  "exif": { "shift_sec": 32400, "strip_gps": true, "set": { "Artist": "seo" } } }
+```
+- 보낼 곳: 설정 `select_drive_dir` (비우면 `drive_root/Select`). `select_ask_folder` 가 켜져 있을 때만 `folder` 를 하위 폴더로 쓴다.
+- EXIF 수정이 없으면: 이미 Drive 에 올린 원본이 있으면 Drive 안에서 복사, 없으면 카드에서 올린다. 같은 이름·같은 내용이 이미 있으면 건너뛴다.
+- EXIF 수정이 있으면: 카드 → Pi 임시 사본 → exiftool → 업로드. 바꿀 수 있는 필드: Artist, Copyright, ImageDescription, UserComment, Rating(0~5), DateTimeOriginal(`YYYY:MM:DD HH:MM:SS`, 모든 날짜에 적용).
+- 같은 이름이 다른 내용으로 있으면 `_1`, `_2` … 를 붙인다.
+- 상태는 `exporting`. 이벤트: `select_progress { device_id, done, total, current }`, `select_finished { device_id, ok, dest, total, copied, uploaded, exists, failed, errors: [{path, message}] }`.
+
 ## 3. 작업 (Job)
 
 작업 `status`: `planned`(미리보기, 이력에 안 나옴) · `queued` · `running` · `done` · `partial`(일부 실패) · `failed` · `cancelled` · `interrupted`(재시작으로 중단) · `error`.

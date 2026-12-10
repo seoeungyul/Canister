@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import io
+import struct
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -422,6 +424,47 @@ class FsIdTests(unittest.TestCase):
     def test_long_names_and_not_exfat(self):
         self.assertIsNotNone(self.fp(_exfat_image([("A_VERY_LONG_FOLDER_NAME_OVER_15", 1, 0)])))
         self.assertIsNone(self.fp(b"\xeb\x58\x90MSDOS5.0" + bytes(600)))
+
+
+def _fat32_image(entries, spc=64) -> bytes:
+    """볼륨 일련번호 0 인 FAT32: [(이름 11자, 날짜, 시각)]"""
+    bps, reserved, nfats, fat_len, root_cl = 512, 32, 2, 8, 2
+    bs = bytearray(512)
+    bs[0:3] = b"\xeb\x00\x90"
+    struct.pack_into("<HBHBHHBH", bs, 11, bps, spc, reserved, nfats, 0, 0, 0xF8, 0)
+    struct.pack_into("<I", bs, 32, 60_000_000)
+    struct.pack_into("<I", bs, 36, fat_len)
+    struct.pack_into("<I", bs, 44, root_cl)
+    bs[82:90] = b"FAT32   "
+    bs[510:512] = b"\x55\xaa"
+    root = bytearray()
+    root += b"NO NAME    " + bytes([0x08]) + bytes(20)          # 볼륨 이름 항목
+    for name, d, t in entries:
+        e = bytearray(32)
+        e[0:11] = name.encode().ljust(11)[:11]
+        e[11] = 0x10
+        struct.pack_into("<HH", e, 14, t, d)
+        root += e
+    img = bytearray((reserved + nfats * fat_len) * bps) + root
+    img[0:512] = bs
+    return bytes(img)
+
+
+class FatFingerprint(unittest.TestCase):
+    def fp(self, img):
+        from sd2drive import fsid
+        return fsid.fat_fingerprint(io.BytesIO(img))
+
+    def test_distinct_and_stable(self):
+        base = [("DCIM", 0x5B8A, 0x6000), ("MISC", 0x5B8A, 0x6001), ("SAMSUNG", 0x5B8A, 0x6002)]
+        a = self.fp(_fat32_image(base))
+        self.assertIsNotNone(a)
+        self.assertNotEqual(a, self.fp(_fat32_image([("DCIM", 0x5B8B, 0x6000), ("MISC", 0x5B8B, 0x6001)])))
+        # 나중에 생긴 폴더는 지문에 안 들어간다
+        self.assertEqual(a, self.fp(_fat32_image(list(reversed(base)) + [("SYSTEM~1", 0x5C00, 0)])))
+
+    def test_not_fat(self):
+        self.assertIsNone(self.fp(bytes(1024)))
 
 
 if __name__ == "__main__":

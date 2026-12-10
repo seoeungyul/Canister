@@ -46,6 +46,15 @@ interface PiBackend {
     suspend fun backupStatus(deviceId: String): BackupStatus
     suspend fun refreshBackupStatus(deviceId: String)
     suspend fun eject(deviceId: String): Device
+    suspend fun media(deviceId: String): MediaList
+    /** 썸네일 JPEG. 만들 수 없는 파일(영상 등)이면 null */
+    suspend fun thumb(deviceId: String, path: String, size: Int): ByteArray?
+    suspend fun exif(deviceId: String, path: String): ExifInfo
+    /** 원본 파일을 스트리밍할 주소와 OkHttp 클라이언트(인증 헤더 포함). 데모에서는 null */
+    fun mediaSource(deviceId: String, path: String): MediaSource? = null
+    /** 원본 파일 전체 (사진 원본 보기용) */
+    suspend fun original(deviceId: String, path: String): ByteArray?
+    suspend fun selectExport(deviceId: String, body: JsonObject): SelectStarted
     suspend fun startJob(deviceId: String, overrides: JsonObject?): Job
     suspend fun jobs(limit: Int = 50, offset: Int = 0, deviceId: String? = null): JobList
     suspend fun job(id: String): Job
@@ -75,3 +84,6 @@ interface PiBackend {
 
     fun close() {}
 }
+
+/** 원본 스트리밍: url 에 client 로 요청하면 인증이 붙는다. */
+class MediaSource(val url: String, val client: okhttp3.OkHttpClient)

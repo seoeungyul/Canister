@@ -1,5 +1,7 @@
 package dev.seo1.canister.data.repo
 
+import dev.seo1.canister.data.api.SelectFinished
+import dev.seo1.canister.data.api.SelectProgress
 import dev.seo1.canister.data.api.ApiException
 import dev.seo1.canister.data.api.ApiJson
 import dev.seo1.canister.data.api.BackupStatusEvent
@@ -49,6 +51,7 @@ data class Live(
     val queue: Int = 0,
     val backupRunning: Map<String, BackupStatusEvent> = emptyMap(),
     val cardTool: CardToolProgress? = null,
+    val select: SelectProgress? = null,
     val lastJob: Job? = null,
     val settingsVersion: Int = 0,
     val syncedAt: Long = 0,
@@ -64,6 +67,7 @@ sealed interface PiEvent {
     data class Backup(val ev: BackupStatusEvent) : PiEvent
     data class ToolProgress(val ev: CardToolProgress) : PiEvent
     data class ToolFinished(val ev: CardToolFinished) : PiEvent
+    data class SelectDone(val ev: SelectFinished) : PiEvent
     data class Error(val issue: Issue) : PiEvent
     data class DeviceGone(val ev: DeviceRemoved) : PiEvent
 }
@@ -244,7 +248,15 @@ class PiRepository(
                 _events.tryEmit(PiEvent.JobFinished(j))
             }
 
-            "plan_ready" -> parse(PlanReady.serializer(), ev.data)?.let { _events.tryEmit(PiEvent.PlanReadyEv(it)) }
+            "plan_ready" -> parse(PlanReady.serializer(), ev.data)?.let { pr ->
+                // 기기 정보는 계획보다 먼저 오므로, 올릴 파일 수는 여기서 채워 넣는다 ("시작 대기" vs "백업 완료" 판단에 쓰임)
+                _live.update { l ->
+                    l.copy(devices = l.devices.map {
+                        if (it.id == pr.device_id) it.copy(planned_job_id = pr.job_id, planned_upload_files = pr.summary.upload_files.takeIf { pr.summary.drive_checked }) else it
+                    })
+                }
+                _events.tryEmit(PiEvent.PlanReadyEv(pr))
+            }
 
             "backup_status" -> parse(BackupStatusEvent.serializer(), ev.data)?.let { b ->
                 _live.update { l ->
@@ -265,6 +277,15 @@ class PiRepository(
             "card_tool_finished" -> parse(CardToolFinished.serializer(), ev.data)?.let { f ->
                 _live.update { it.copy(cardTool = null) }
                 _events.tryEmit(PiEvent.ToolFinished(f))
+            }
+
+            "select_progress" -> parse(SelectProgress.serializer(), ev.data)?.let { p ->
+                _live.update { it.copy(select = p) }
+            }
+
+            "select_finished" -> parse(SelectFinished.serializer(), ev.data)?.let { f ->
+                _live.update { it.copy(select = null) }
+                _events.tryEmit(PiEvent.SelectDone(f))
             }
 
             "error" -> parse(Issue.serializer(), ev.data)?.let { e ->

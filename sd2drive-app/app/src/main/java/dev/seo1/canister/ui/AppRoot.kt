@@ -89,6 +89,8 @@ object Routes {
     const val SET_LOGS = "settings/logs"
     const val SET_APP = "settings/app"
     const val DASHBOARD = "dashboard"
+    const val GALLERY = "gallery/{device}"
+    fun gallery(device: String) = "gallery/$device"
 
     fun tools(device: String? = null) = if (device == null) "tools" else "tools?device=$device"
     fun preview(device: String) = "preview/$device"
@@ -244,6 +246,7 @@ private fun titleFor(route: String): String = stringResource(
     when (route) {
         Routes.PAIR -> R.string.title_pair
         Routes.PREVIEW -> R.string.upload_preview
+        Routes.GALLERY -> R.string.gallery
         Routes.JOB -> R.string.title_job
         Routes.SET_PI -> R.string.set_pi
         Routes.SET_DRIVE -> R.string.set_drive
@@ -280,8 +283,12 @@ private fun AppNavHost(
             CardToolsScreen(
                 initialDeviceId = e.arguments?.getString("device"),
                 onGoUpload = { nav.navigate(Routes.preview(it)) },
+                onGallery = { nav.navigate(Routes.gallery(it)) },
                 showMessage = showMessage,
             )
+        }
+        composable(Routes.GALLERY) { e ->
+            dev.seo1.canister.ui.gallery.GalleryScreen(e.arguments?.getString("device"), showMessage)
         }
         composable(Routes.SETTINGS) {
             SettingsHomeScreen(

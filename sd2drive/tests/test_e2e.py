@@ -243,6 +243,106 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         _, bl = await self.api("GET", f"/sony-db/backups?device_id={new_id}", status=200)
         self.assertGreaterEqual(len(bl["backups"]), 3)       # 포맷 전 이력이 이어진다
 
+    async def test_gallery_and_select(self):
+        import shutil as _sh
+        from sd2drive import gallery
+        self.settings.patch({"auto_start": False})
+        self.insert()
+        await self.wait_for("plan_ready")
+        await self.wait_idle()
+        D = "/devices/ABCD-1234"
+
+        # 목록: 사진·영상만 (기타 파일·관리 파일 제외)
+        _, lst = await self.api("GET", f"{D}/media", status=200)
+        paths_ = {i["path"] for i in lst["items"]}
+        self.assertIn("DCIM/100MSDCF/DSC00001.ARW", paths_)
+        self.assertIn("PRIVATE/M4ROOT/CLIP/C0001.MP4", paths_)
+        self.assertNotIn("notes.txt", paths_)
+        self.assertNotIn("PRIVATE/M4ROOT/CLIP/C0001M01.XML", paths_)
+        self.assertTrue(next(i for i in lst["items"] if i["path"].endswith(".ARW"))["raw"])
+
+        # 썸네일: JPG·RAW 는 JPEG, 영상은 404, 카드 밖 경로는 400
+        for rel in ("DCIM/100MSDCF/DSC00001.JPG", "DCIM/100MSDCF/DSC00001.ARW"):
+            r = await self.client.get(f"/api/v1{D}/media/thumb", params={"path": rel, "size": "240"}, headers=self.H)
+            self.assertEqual(r.status, 200, rel)
+            self.assertEqual((await r.read())[:2], b"\xff\xd8")
+        r = await self.client.get(f"/api/v1{D}/media/thumb", params={"path": "PRIVATE/M4ROOT/CLIP/C0001.MP4"}, headers=self.H)
+        self.assertEqual(r.status, 404)    # 테스트 카드의 THMBNL 은 JPEG 가 아님 → 만들 수 없음
+        r = await self.client.get(f"/api/v1{D}/media/thumb", params={"path": "../etc/passwd"}, headers=self.H)
+        self.assertEqual(r.status, 400)
+
+        # 원본: 영상은 Range 로 일부만
+        mp4 = (self.card / "PRIVATE/M4ROOT/CLIP/C0001.MP4").read_bytes()
+        r = await self.client.get(f"/api/v1{D}/media/file", params={"path": "PRIVATE/M4ROOT/CLIP/C0001.MP4"},
+                                  headers={**self.H, "Range": "bytes=10-99"})
+        self.assertEqual(r.status, 206)
+        self.assertEqual(r.headers["Content-Type"], "video/mp4")
+        self.assertEqual(await r.read(), mp4[10:100])
+        r = await self.client.get(f"/api/v1{D}/media/file", params={"path": "DCIM/100MSDCF/DSC00001.JPG"}, headers=self.H)
+        self.assertEqual(await r.read(), (self.card / "DCIM/100MSDCF/DSC00001.JPG").read_bytes())
+        r = await self.client.get(f"/api/v1{D}/media/file", params={"path": "DCIM/100MSDCF/DSC00001.JPG"})
+        self.assertEqual(r.status, 401)
+
+        # 업로드 전 셀렉: 카드에서 올린다. 이름이 겹치면 _1
+        sel = ["DCIM/100MSDCF/DSC00001.JPG", "DCIM/101MSDCF/DSC00001.JPG"]
+        _, st = await self.api("POST", f"{D}/select-export", {"files": sel}, status=202)
+        self.assertEqual(st["dest"], "RPi-Uploads/Select")
+        fin = await self.wait_for("select_finished")
+        self.assertTrue(fin["ok"], fin)
+        self.assertEqual(fin["uploaded"], 2)
+        self.assertTrue(self.drive_file("Select/DSC00001.JPG").exists())
+        self.assertTrue(self.drive_file("Select/DSC00001_1.JPG").exists())
+        await self.wait_idle()
+
+        # 같은 걸 다시 보내면 건너뛴다
+        await self.api("POST", f"{D}/select-export", {"files": sel[:1]}, status=202)
+        fin = await self.wait_for("select_finished")
+        self.assertEqual(fin["exists"], 1)
+        await self.wait_idle()
+
+        # 업로드한 뒤에는 Drive 안에서 복사한다. 폴더 이름은 설정을 켰을 때만 쓴다
+        await self.api("POST", "/jobs", {"device_id": "ABCD-1234"}, status=202)
+        job = await self.wait_for("job_finished")
+        self.assertEqual(job["status"], "done")
+        await self.wait_idle()
+        await self.api("POST", f"{D}/select-export", {"files": ["DCIM/100MSDCF/DSC00001.ARW"], "folder": "제주"}, status=202)
+        fin = await self.wait_for("select_finished")
+        self.assertEqual(fin["dest"], "RPi-Uploads/Select")
+        await self.wait_idle()
+        await self.api("PATCH", "/settings", {"select_ask_folder": True}, status=200)
+        await self.api("POST", f"{D}/select-export", {"files": ["DCIM/100MSDCF/DSC00001.ARW"], "folder": "제주"}, status=202)
+        fin = await self.wait_for("select_finished")
+        self.assertEqual((fin["dest"], fin["copied"]), ("RPi-Uploads/Select/제주", 1), fin)
+        self.assertTrue(self.drive_file("Select/제주/DSC00001.ARW").exists())
+        await self.wait_idle()
+        _, e = await self.api("POST", f"{D}/select-export", {"files": sel, "folder": "../x"})
+        self.assertEqual(e["error"]["code"], "bad_request")
+
+        # 잘못된 EXIF 수정은 거부
+        _, e = await self.api("POST", f"{D}/select-export", {"files": sel, "exif": {"set": {"Make": "x"}}})
+        self.assertEqual(e["error"]["code"], "bad_edit")
+
+        if not gallery.exiftool_binary():
+            _, e = await self.api("GET", f"{D}/media/exif?path=DCIM/100MSDCF/DSC00001.JPG")
+            self.assertEqual(e["error"]["code"], "exiftool_missing")
+            return
+        # EXIF 보기
+        _, ex = await self.api("GET", f"{D}/media/exif?path=DCIM/100MSDCF/DSC00001.JPG", status=200)
+        self.assertIn("Model", {s["key"] for s in ex["summary"]})
+        # EXIF 수정: 사본만 바뀌고 카드 원본은 그대로
+        card_file = self.card / "DCIM/100MSDCF/DSC00001.JPG"
+        before = card_file.read_bytes()
+        await self.api("POST", f"{D}/select-export",
+                       {"files": ["DCIM/100MSDCF/DSC00001.JPG"], "folder": "edit",
+                        "exif": {"shift_sec": 3600, "strip_gps": True, "set": {"Artist": "테스트"}}}, status=202)
+        fin = await self.wait_for("select_finished")
+        self.assertEqual(fin["uploaded"], 1, fin)
+        self.assertEqual(card_file.read_bytes(), before)
+        out = await gallery.read_exif(str(self.drive_file("Select/edit/DSC00001.JPG")))
+        flat = {t["name"]: t["value"] for g in out["groups"] for t in g["tags"]}
+        self.assertEqual(flat.get("Artist"), "테스트")
+        self.assertEqual(flat.get("DateTimeOriginal"), "2026:12:01 11:00:00")
+
     async def test_busy_and_unknown_device(self):
         _, e = await self.api("POST", "/devices/NOPE/format/prepare", {}, status=404)
         self.assertEqual(e["error"]["code"], "device_not_found")

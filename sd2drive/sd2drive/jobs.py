@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import backup_status, cardtools, config, safety, sonydb
+from . import backup_status, cardtools, config, gallery, paths, planner, safety, sonydb
 from .confirm import ConfirmError, ConfirmStore
 from .db import DB
 from .devices import DeviceInfo
@@ -1031,6 +1031,205 @@ class JobManager:
         return {"written": len(res["written"]), "groups": res["groups"], "backup_before_restore": rec["id"],
                 "notes": [sonydb.NOTE_REPAIR]}
 
+    # ------------------------------------------------------------------ 갤러리 / 셀렉
+    _thumb_sem: asyncio.Semaphore | None = None
+
+    async def _mounted_root(self, card: Card) -> str:
+        """읽기용 마운트 경로. 마운트가 안 돼 있으면 잠금을 잡고 마운트한다 (다른 작업 중이면 409)."""
+        if card.mounted and card.mountpoint:
+            return card.mountpoint
+        if self.op_lock.locked():
+            raise device_busy()
+        async with self.op_lock:
+            return await self._ensure_mounted(card)
+
+    @staticmethod
+    def _gallery_error(e: gallery.GalleryError) -> ApiError:
+        status = {"bad_path": 400, "bad_edit": 400, "not_found": 404, "exiftool_missing": 501}.get(e.code, 500)
+        return ApiError(status, e.code, e.message)
+
+    async def gallery_list(self, device_id: str) -> dict:
+        card = self._card(device_id)
+        root = await self._mounted_root(card)
+        loop = asyncio.get_running_loop()
+        items = await loop.run_in_executor(None, gallery.list_media, root, self.profiles)
+        return {"device_id": card.id, "total": len(items), "items": items}
+
+    async def gallery_thumb(self, device_id: str, rel: str, size: int) -> bytes | None:
+        card = self._card(device_id)
+        root = await self._mounted_root(card)
+        if self._thumb_sem is None:
+            self._thumb_sem = asyncio.Semaphore(2)     # Pi 3B+: 동시에 둘까지만 디코딩
+        loop = asyncio.get_running_loop()
+        async with self._thumb_sem:
+            try:
+                return await loop.run_in_executor(None, gallery.thumb, paths.var_dir() / "thumbs",
+                                                  card.id, root, rel, size)
+            except gallery.GalleryError as e:
+                raise self._gallery_error(e)
+
+    async def gallery_file(self, device_id: str, rel: str) -> str:
+        """원본 파일 경로 (스트리밍용). 카드는 읽기만 한다."""
+        card = self._card(device_id)
+        root = await self._mounted_root(card)
+        try:
+            return gallery.safe_path(root, rel)
+        except gallery.GalleryError as e:
+            raise self._gallery_error(e)
+
+    async def gallery_exif(self, device_id: str, rel: str) -> dict:
+        card = self._card(device_id)
+        root = await self._mounted_root(card)
+        try:
+            return await gallery.read_exif(gallery.safe_path(root, rel))
+        except gallery.GalleryError as e:
+            raise self._gallery_error(e)
+
+    def select_dir(self, s: dict, folder: str | None) -> str:
+        base = (s.get("select_drive_dir") or f"{s['drive_root']}/Select").strip("/")
+        if folder:
+            folder = folder.strip().strip("/")
+            if (len(folder) > 120 or any(c in folder for c in '\\:*?"<>|\r\n\x00')
+                    or any(p in ("", ".", "..") for p in folder.split("/"))):
+                raise bad_request("폴더 이름이 올바르지 않습니다.")
+            base = f"{base}/{folder}"
+        return base
+
+    async def select_export(self, device_id: str, body: dict) -> dict:
+        """선택한 파일을 셀렉 폴더로. Drive 에 이미 있으면 Drive 안에서 복사, 없거나 EXIF 를 고치면 카드에서 올린다."""
+        card = self._card(device_id)
+        files = body.get("files")
+        if not isinstance(files, list) or not files or not all(isinstance(f, str) for f in files):
+            raise bad_request("files 는 경로 목록이어야 합니다.")
+        if len(files) > 2000:
+            raise bad_request("한 번에 2000개까지 보낼 수 있습니다.")
+        files = list(dict.fromkeys(files))
+        try:
+            edit = gallery.edit_args(body.get("exif"))
+        except gallery.GalleryError as e:
+            raise self._gallery_error(e)
+        if edit and not gallery.exiftool_binary():
+            raise self._gallery_error(gallery.GalleryError("exiftool_missing", "Pi에 exiftool이 없습니다."))
+        s = self.settings.snapshot()
+        folder = body.get("folder") if s.get("select_ask_folder") else None
+        if folder is not None and not isinstance(folder, str):
+            raise bad_request("folder 는 문자열이어야 합니다.")
+        dest_dir = self.select_dir(s, folder)
+        if self.op_lock.locked():
+            raise device_busy()
+        await self.op_lock.acquire()
+        try:
+            root = await self._ensure_mounted(card)
+            for f in files:
+                gallery.safe_path(root, f)
+        except gallery.GalleryError as e:
+            self.op_lock.release()
+            raise self._gallery_error(e)
+        except Exception:
+            self.op_lock.release()
+            raise
+        self._set_state("exporting", {"device_id": card.id})
+        self._spawn(self._run_select(card, root, files, edit, dest_dir, s))
+        return {"started": True, "device_id": card.id, "dest": dest_dir, "files": len(files)}
+
+    async def _run_select(self, card: Card, root: str, files: list[str], edit: list[str],
+                          dest_dir: str, s: dict) -> None:
+        """op_lock 을 잡은 상태로 호출된다."""
+        remote = s["drive_remote"]
+        lineage = self.db.lineage(card.id)
+        loop = asyncio.get_running_loop()
+        tmp_dir = paths.var_dir() / "select-tmp"
+        counts = {"copied": 0, "uploaded": 0, "exists": 0, "failed": 0}
+        errors: list[dict] = []
+        ok = True
+        try:
+            try:
+                existing = {it["Name"]: (int(it.get("Size", -1)), it.get("md5"))
+                            for it in await self.rclone.lsjson(self.rclone.remote_path(remote, dest_dir))}
+                self._drive_ok()
+            except RcloneError as e:
+                self._drive_error(e)
+                raise
+            taken = set(existing)
+            for i, rel in enumerate(files):
+                if card.removed:
+                    raise asyncio.CancelledError()
+                name = rel.rsplit("/", 1)[-1]
+                self.bus.emit("select_progress", {"device_id": card.id, "done": i, "total": len(files),
+                                                  "current": name})
+                path = media_path = gallery.safe_path(root, rel)
+                st = os.stat(media_path)
+                try:
+                    # 같은 이름이 이미 있으면: 수정 없는 같은 파일이면 건너뛰고, 아니면 _1, _2 …
+                    target = name
+                    if name in existing and not edit:
+                        size, md5 = existing[name]
+                        if size == st.st_size and md5:
+                            card_md5 = self.db.md5_get(lineage, rel, st.st_size, st.st_mtime)
+                            if card_md5 is None:
+                                card_md5 = await loop.run_in_executor(None, backup_status.md5_file, media_path, None)
+                                self.db.md5_put(card.id, rel, st.st_size, st.st_mtime, card_md5)
+                            if card_md5 and card_md5.lower() == md5.lower():
+                                counts["exists"] += 1
+                                continue
+                    n = 0
+                    while target in taken:
+                        n += 1
+                        target = planner.numbered_name(name, n)
+                    taken.add(target)
+                    dst = self.rclone.remote_path(remote, dest_dir, target)
+
+                    if edit:
+                        tmp_dir.mkdir(parents=True, exist_ok=True)
+                        tmp = tmp_dir / f"{card.id}-{i}-{name}"
+                        await loop.run_in_executor(None, shutil.copy2, media_path, tmp)
+                        try:
+                            await gallery.apply_edit(str(tmp), edit)
+                            await self.rclone.copyto(str(tmp), dst)
+                        finally:
+                            with contextlib.suppress(OSError):
+                                tmp.unlink()
+                        counts["uploaded"] += 1
+                        continue
+
+                    # Drive 에 이미 올라간 원본이 있으면 Drive 안에서 복사 (Pi 업로드 대역을 쓰지 않음)
+                    copied = False
+                    for src in self.db.upload_dests(lineage, rel, st.st_size, st.st_mtime):
+                        try:
+                            await self.rclone.copyto(self.rclone.remote_path(remote, src), dst)
+                            copied = True
+                            break
+                        except RcloneError as e:
+                            log.info("Drive 안 복사 실패, 다른 경로/카드에서 올림: %s", e.message)
+                    if copied:
+                        counts["copied"] += 1
+                    else:
+                        await self.rclone.copyto(path, dst)
+                        counts["uploaded"] += 1
+                except (RcloneError, gallery.GalleryError, OSError) as e:
+                    counts["failed"] += 1
+                    msg = getattr(e, "message", None) or str(e)
+                    errors.append({"path": rel, "message": msg})
+                    log.warning("셀렉 실패 %s: %s", rel, msg)
+        except asyncio.CancelledError:
+            ok = False
+            errors.append({"path": "", "message": "카드가 빠져서 멈췄습니다."})
+        except RcloneError as e:
+            ok = False
+            errors.append({"path": "", "message": e.message})
+        except Exception as e:
+            ok = False
+            log.exception("셀렉 내보내기 실패")
+            errors.append({"path": "", "message": f"실패했습니다: {e}"})
+        finally:
+            self.op_lock.release()
+            self.current = None
+            self._set_state("idle" if not self.cards else self._idle_state())
+        self.bus.emit("select_finished", {"device_id": card.id, "ok": ok and counts["failed"] == 0,
+                                          "dest": dest_dir, "total": len(files), **counts,
+                                          "errors": errors[:20]})
+        gallery.prune_thumbs(paths.var_dir() / "thumbs")
+
     # ------------------------------------------------------------------ 조회 API 용
     def _card(self, device_id: str) -> Card:
         card = self.cards.get(device_id)
@@ -1057,7 +1256,8 @@ class JobManager:
                                                   "ignored", "checked_at", "stale") if k in bs} if bs else None),
             "planned_job_id": planned["id"] if planned else None,
             # 계획대로라면 올릴 파일 수. 0 이면 "시작 대기"가 아니라 백업이 끝난 것으로 보여 준다
-            "planned_upload_files": ((planned.get("summary") or {}).get("upload_files") if planned else None),
+            "planned_upload_files": ((planned.get("summary") or {}).get("upload_files")
+                                     if planned and (planned.get("summary") or {}).get("drive_checked") else None),
             "last_job": ({"id": last["id"], "status": last["status"], "finished_at": last["finished_at"]}
                          if last else None),
             "inserted_at": card.inserted_at,

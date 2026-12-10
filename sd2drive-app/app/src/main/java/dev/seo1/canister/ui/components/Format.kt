@@ -67,6 +67,7 @@ fun stateLabel(state: String): String = stringResource(
         "sonydb_backup" -> R.string.state_sonydb_backup
         "sonydb_delete" -> R.string.state_sonydb_delete
         "sonydb_restore" -> R.string.state_sonydb_restore
+        "exporting" -> R.string.state_exporting
         else -> R.string.state_unknown
     },
 )

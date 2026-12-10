@@ -31,6 +31,7 @@ GROUPS = [
     {"id": "originals", "label": "원본"},
     {"id": "network", "label": "네트워크"},
     {"id": "cardtools", "label": "카드 도구"},
+    {"id": "select", "label": "셀렉"},
     {"id": "misc", "label": "기타"},
 ]
 
@@ -134,6 +135,11 @@ SCHEMA: list[dict[str, Any]] = [
 
     {"key": "led_enabled", "group": "misc", "type": "bool", "default": True,
      "label": "LED 표시", "description": "Pi의 ACT LED로 상태 표시"},
+    {"key": "select_drive_dir", "group": "select", "type": "string", "default": None, "nullable": True,
+     "label": "셀렉 폴더", "description": "갤러리에서 고른 파일을 보낼 Drive 폴더. 비우면 '최상위 폴더/Select'",
+     "pattern": r"^[^\\:*?\"<>|]{1,200}$"},
+    {"key": "select_ask_folder", "group": "select", "type": "bool", "default": False,
+     "label": "보낼 때마다 폴더 이름 묻기", "description": "켜면 셀렉 폴더 아래에 하위 폴더 이름을 정해서 보내요"},
 ]
 
 SCHEMA_BY_KEY = {s["key"]: s for s in SCHEMA}
@@ -201,7 +207,7 @@ def validate_value(key: str, value: Any) -> tuple[Any, str | None]:
             err = _validate_pattern(value)
             if err:
                 return None, err
-        if key in ("drive_root", "sonydb_backup_drive_dir", "raw_preview_drive_dir"):
+        if key in ("drive_root", "sonydb_backup_drive_dir", "raw_preview_drive_dir", "select_drive_dir"):
             value = value.strip("/")
             if not value or any(p in ("", ".", "..") for p in value.split("/")):
                 return None, "올바른 폴더 경로가 아닙니다"

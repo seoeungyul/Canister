@@ -122,6 +122,11 @@ class Api:
         r.add_get(f"{P}/devices/{{id}}/backup-status", self.bs_get)
         r.add_post(f"{P}/devices/{{id}}/backup-status/refresh", self.bs_refresh)
         r.add_post(f"{P}/devices/{{id}}/eject", self.eject)
+        r.add_get(f"{P}/devices/{{id}}/media", self.media_list)
+        r.add_get(f"{P}/devices/{{id}}/media/thumb", self.media_thumb)
+        r.add_get(f"{P}/devices/{{id}}/media/exif", self.media_exif)
+        r.add_get(f"{P}/devices/{{id}}/media/file", self.media_file)
+        r.add_post(f"{P}/devices/{{id}}/select-export", self.select_export)
 
         r.add_post(f"{P}/jobs", self.jobs_post)
         r.add_get(f"{P}/jobs", self.jobs_list)
@@ -213,6 +218,34 @@ class Api:
 
     async def bs_refresh(self, request):
         return _json(self.m.refresh_backup_status(request.match_info["id"]), 202)
+
+    async def media_list(self, request: web.Request) -> web.Response:
+        return _json(await self.m.gallery_list(request.match_info["id"]))
+
+    async def media_thumb(self, request: web.Request) -> web.Response:
+        rel = request.query.get("path", "")
+        size = _int_q(request, "size", 240, 64, 4096)
+        data = await self.m.gallery_thumb(request.match_info["id"], rel, size)
+        if data is None:
+            return _json({"error": {"code": "no_thumb", "message": "썸네일을 만들 수 없는 파일입니다."}}, 404)
+        return web.Response(body=data, content_type="image/jpeg",
+                            headers={"Cache-Control": "private, max-age=86400"})
+
+    async def media_file(self, request: web.Request) -> web.StreamResponse:
+        """원본 그대로. Range 요청을 받으므로 영상은 앞뒤로 넘기며 볼 수 있다."""
+        path = await self.m.gallery_file(request.match_info["id"], request.query.get("path", ""))
+        ctype = {".mp4": "video/mp4", ".mov": "video/quicktime", ".mts": "video/mp2t", ".m2ts": "video/mp2t",
+                 ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}.get(os.path.splitext(path)[1].lower(),
+                                                                     "application/octet-stream")
+        return web.FileResponse(path, chunk_size=256 * 1024,
+                                headers={"Content-Type": ctype, "Cache-Control": "private, max-age=3600"})
+
+    async def media_exif(self, request: web.Request) -> web.Response:
+        return _json(await self.m.gallery_exif(request.match_info["id"], request.query.get("path", "")))
+
+    async def select_export(self, request: web.Request) -> web.Response:
+        body = await _body(request, required=True)
+        return _json(await self.m.select_export(request.match_info["id"], body), 202)
 
     async def eject(self, request):
         return _json(await self.m.eject(request.match_info["id"]))

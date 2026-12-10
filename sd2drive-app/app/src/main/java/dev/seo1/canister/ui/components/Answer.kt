@@ -125,6 +125,11 @@ fun answerFor(live: Live): Answer {
         val steps = if (job != null) doneSteps(job.files_done, job.files_total, bs?.let { it.backed_up to it.total }, checking, bs?.missing ?: 0) else emptyList()
         return when {
             checking -> Answer(Tone.NEUTRAL, null, device.displayName, stringResource(R.string.dash_checking), null, 0f, steps, device = device)
+            // 방금 세운 계획이 Drive와 맞춰 보고 "올릴 게 없다"고 했으면, 예전 백업 확인 결과를 기다리지 않는다
+            nothingToUpload && (bs == null || !bs.computed || bs.stale) -> Answer(
+                Tone.SAFE, Icons.Filled.CheckCircle, device.displayName, stringResource(R.string.dash_done),
+                stringResource(R.string.dash_done_plan), 1f, steps, device = device,
+            )
             bs != null && bs.computed && bs.stale -> Answer(
                 Tone.NEUTRAL, Icons.Filled.HourglassTop, device.displayName, stringResource(R.string.dash_stale),
                 stringResource(R.string.backup_stale), 0f, steps, device = device,

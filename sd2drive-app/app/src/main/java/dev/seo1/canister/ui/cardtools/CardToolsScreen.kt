@@ -6,6 +6,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import dev.seo1.canister.ui.components.Tone
 import dev.seo1.canister.ui.components.toneContainer
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.SdCardAlert
 import androidx.compose.ui.semantics.Role
@@ -97,6 +98,7 @@ private enum class FsChoice(val value: String) { AUTO("auto"), EXFAT("exfat"), F
 fun CardToolsScreen(
     initialDeviceId: String?,
     onGoUpload: (String) -> Unit,
+    onGallery: (String) -> Unit,
     showMessage: (String) -> Unit,
 ) {
     val repo = LocalContext.current.container.repo
@@ -189,6 +191,17 @@ fun CardToolsScreen(
                         LoadingIndicator()
                         Text("${actionLabel(t.action)} · ${t.message ?: ""}")
                     }
+                }
+            }
+        }
+
+        // 갤러리
+        item {
+            SectionCard(stringResource(R.string.gallery)) {
+                Text(stringResource(R.string.gallery_note), style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = { onGallery(id) }) {
+                    Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp))
+                    Text(stringResource(R.string.gallery_open), Modifier.padding(start = 8.dp))
                 }
             }
         }

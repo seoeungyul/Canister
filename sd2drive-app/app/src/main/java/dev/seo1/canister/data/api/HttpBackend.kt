@@ -114,6 +114,51 @@ class HttpBackend(
     }
 
     override suspend fun eject(deviceId: String): Device = call("POST", "devices/$deviceId/eject", slowCall = true)
+    override suspend fun media(deviceId: String): MediaList = call("GET", "devices/$deviceId/media", slowCall = true)
+    override suspend fun exif(deviceId: String, path: String): ExifInfo =
+        call("GET", "devices/$deviceId/media/exif", query = mapOf("path" to path), slowCall = true)
+    override suspend fun selectExport(deviceId: String, body: JsonObject): SelectStarted =
+        call("POST", "devices/$deviceId/select-export", body, slowCall = true)
+
+    // 원본 스트리밍: 인증 헤더를 붙이는 클라이언트 (영상은 길게 읽으므로 읽기 제한을 넉넉히)
+    private val media = client.newBuilder()
+        .readTimeout(2, TimeUnit.MINUTES)
+        .addInterceptor { ch -> ch.proceed(ch.request().newBuilder().header("Authorization", "Bearer $token").build()) }
+        .build()
+
+    override fun mediaSource(deviceId: String, path: String) =
+        MediaSource(url("devices/$deviceId/media/file", mapOf("path" to path)).toString(), media)
+
+    override suspend fun original(deviceId: String, path: String): ByteArray? =
+        bytes(request("GET", "devices/$deviceId/media/file", query = mapOf("path" to path)))
+
+    override suspend fun thumb(deviceId: String, path: String, size: Int): ByteArray? =
+        bytes(request("GET", "devices/$deviceId/media/thumb", query = mapOf("path" to path, "size" to size)))
+
+    /** 바이너리 응답. 404 면 null */
+    private suspend fun bytes(req: Request): ByteArray? {
+        val call = slow.newCall(req)
+        val (code, bytes) = suspendCancellableCoroutine<Pair<Int, ByteArray>> { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    cont.resumeWithException(ApiException(0, ApiException.CONNECTION, e.message ?: "", null))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val b = response.use { it.body.bytes() }
+                        cont.resume(response.code to b)
+                    } catch (e: IOException) {
+                        cont.resumeWithException(ApiException(0, ApiException.CONNECTION, e.message ?: "", null))
+                    }
+                }
+            })
+        }
+        if (code == 404) return null
+        if (code !in 200..299) throw parseError(code, bytes.decodeToString())
+        return bytes
+    }
     override suspend fun startJob(deviceId: String, overrides: JsonObject?): Job =
         call("POST", "jobs", buildJsonObject {
             put("device_id", deviceId)

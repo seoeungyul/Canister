@@ -485,6 +485,59 @@ object PiState {
     val UPLOADING = setOf("uploading", "verifying", "finishing")
     val BUSY_CARD = setOf(
         "checking_backup", "preparing", "formatting", "deleting_originals",
-        "sonydb_backup", "sonydb_delete", "sonydb_restore",
+        "sonydb_backup", "sonydb_delete", "sonydb_restore", "exporting",
     )
 }
+
+// ---------------------------------------------------------------- 갤러리 / 셀렉
+@Serializable
+data class MediaItem(
+    val path: String = "",
+    val name: String = "",
+    val kind: String = "photo",
+    val size: Long = 0,
+    val mtime: Double = 0.0,
+    val raw: Boolean = false,
+)
+
+@Serializable
+data class MediaList(val device_id: String = "", val total: Int = 0, val items: List<MediaItem> = emptyList())
+
+@Serializable
+data class ExifSummary(val key: String = "", val label: String = "", val value: String = "")
+
+@Serializable
+data class ExifTag(val name: String = "", val value: String = "")
+
+@Serializable
+data class ExifGroup(val group: String = "", val tags: List<ExifTag> = emptyList())
+
+@Serializable
+data class ExifInfo(
+    val summary: List<ExifSummary> = emptyList(),
+    val groups: List<ExifGroup> = emptyList(),
+    val editable: Map<String, String> = emptyMap(),
+    val editable_labels: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class SelectStarted(val started: Boolean = false, val device_id: String = "", val dest: String = "", val files: Int = 0)
+
+@Serializable
+data class SelectProgress(val device_id: String = "", val done: Int = 0, val total: Int = 0, val current: String? = null)
+
+@Serializable
+data class SelectError(val path: String = "", val message: String = "")
+
+@Serializable
+data class SelectFinished(
+    val device_id: String = "",
+    val ok: Boolean = false,
+    val dest: String = "",
+    val total: Int = 0,
+    val copied: Int = 0,
+    val uploaded: Int = 0,
+    val exists: Int = 0,
+    val failed: Int = 0,
+    val errors: List<SelectError> = emptyList(),
+)

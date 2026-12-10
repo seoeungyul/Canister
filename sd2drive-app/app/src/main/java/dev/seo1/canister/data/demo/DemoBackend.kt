@@ -1,5 +1,14 @@
 package dev.seo1.canister.data.demo
 
+import dev.seo1.canister.data.api.SelectFinished
+import dev.seo1.canister.data.api.SelectProgress
+import dev.seo1.canister.data.api.SelectStarted
+import dev.seo1.canister.data.api.ExifTag
+import dev.seo1.canister.data.api.ExifGroup
+import dev.seo1.canister.data.api.ExifSummary
+import dev.seo1.canister.data.api.ExifInfo
+import dev.seo1.canister.data.api.MediaList
+import dev.seo1.canister.data.api.MediaItem
 import dev.seo1.canister.data.api.ApiException
 import dev.seo1.canister.data.api.ApiJson
 import dev.seo1.canister.data.api.BackupStatus
@@ -173,6 +182,76 @@ class DemoBackend(private val scope: CoroutineScope) : PiBackend {
             send("backup_status", BackupStatusEvent.serializer(),
                 BackupStatusEvent(deviceId, false, result = backupStatus(deviceId)))
         }
+    }
+
+    // ---- 갤러리 (데모): 색만 다른 가짜 사진
+    private val demoMedia: List<MediaItem> by lazy {
+        val base = now()
+        (1..60).flatMap { n ->
+            val t = base - n * 1800.0 - (n / 12) * 86400.0
+            val stem = "DSC%05d".format(1000 + n)
+            when {
+                n % 9 == 0 -> listOf(MediaItem("PRIVATE/M4ROOT/CLIP/C%04d.MP4".format(n), "C%04d.MP4".format(n), "video", 180L * 1024 * 1024, t))
+                n % 3 == 0 -> listOf(
+                    MediaItem("DCIM/100MSDCF/$stem.JPG", "$stem.JPG", "photo", 8L * 1024 * 1024, t),
+                    MediaItem("DCIM/100MSDCF/$stem.ARW", "$stem.ARW", "photo", 24L * 1024 * 1024, t, raw = true),
+                )
+                else -> listOf(MediaItem("DCIM/100MSDCF/$stem.JPG", "$stem.JPG", "photo", 8L * 1024 * 1024, t))
+            }
+        }
+    }
+
+    override suspend fun media(deviceId: String) = MediaList(deviceId, demoMedia.size, demoMedia)
+
+    override suspend fun thumb(deviceId: String, path: String, size: Int): ByteArray? {
+        if (path.endsWith(".MP4")) return null
+        delay(80)
+        val w = size.coerceAtMost(480)
+        val h = w * 2 / 3
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val hue = (path.hashCode().toLong() and 0xffff) % 360
+        val c = android.graphics.Canvas(bmp)
+        val top = android.graphics.Color.HSVToColor(floatArrayOf(hue.toFloat(), 0.35f, 0.95f))
+        val bottom = android.graphics.Color.HSVToColor(floatArrayOf(((hue + 40) % 360).toFloat(), 0.6f, 0.55f))
+        c.drawPaint(android.graphics.Paint().apply {
+            shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), top, bottom, android.graphics.Shader.TileMode.CLAMP)
+        })
+        return java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+    }
+
+    override suspend fun original(deviceId: String, path: String) = thumb(deviceId, path, 1600)
+
+    override suspend fun exif(deviceId: String, path: String) = ExifInfo(
+        summary = listOf(
+            ExifSummary("DateTimeOriginal", "촬영 시각", "2026:12:01 10:00:00"),
+            ExifSummary("Model", "카메라", "ILCE-7M2"),
+            ExifSummary("LensModel", "렌즈", "FE 28-70mm F3.5-5.6 OSS"),
+            ExifSummary("FocalLength", "초점 거리", "35.0 mm"),
+            ExifSummary("ExposureTime", "셔터", "1/250"),
+            ExifSummary("FNumber", "조리개", "5.6"),
+            ExifSummary("ISO", "ISO", "200"),
+            ExifSummary("GPSPosition", "위치", "33 deg 27' 0.00\" N, 126 deg 33' 0.00\" E"),
+        ),
+        groups = listOf(ExifGroup("IFD0", listOf(ExifTag("Make", "SONY"), ExifTag("Model", "ILCE-7M2")))),
+        editable = mapOf("Artist" to "", "Copyright" to "", "ImageDescription" to "", "UserComment" to "", "Rating" to "0",
+            "DateTimeOriginal" to "2026:12:01 10:00:00"),
+        editable_labels = mapOf("Artist" to "작가", "Copyright" to "저작권", "ImageDescription" to "설명",
+            "UserComment" to "메모", "Rating" to "별점", "DateTimeOriginal" to "촬영 시각"),
+    )
+
+    override suspend fun selectExport(deviceId: String, body: JsonObject): SelectStarted {
+        val files = body["files"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+        scope.launch {
+            setState("exporting", deviceId, null)
+            files.forEachIndexed { i, f ->
+                send("select_progress", SelectProgress.serializer(), SelectProgress(deviceId, i, files.size, f.substringAfterLast('/')))
+                delay(300)
+            }
+            send("select_finished", SelectFinished.serializer(),
+                SelectFinished(deviceId, true, "Photo/1차정리/Select", files.size, copied = files.size))
+            setState("awaiting_start", deviceId, null)
+        }
+        return SelectStarted(true, deviceId, "Photo/1차정리/Select", files.size)
     }
 
     override suspend fun eject(deviceId: String) = device.copy(mounted = false, ejected = true).also {

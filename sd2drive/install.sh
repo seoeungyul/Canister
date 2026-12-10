@@ -16,7 +16,7 @@ VAR=/var/lib/sd2drive
 echo "== 1/6 apt 패키지"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq python3 python3-aiohttp python3-pyudev python3-pil \
+apt-get install -y -qq python3 python3-aiohttp python3-pyudev python3-pil libimage-exiftool-perl \
     exfatprogs dosfstools util-linux avahi-daemon qrencode git curl unzip
 
 echo "== 2/6 rclone (공식 설치 스크립트, armhf = linux-arm-v7)"
