@@ -1,5 +1,6 @@
 package dev.seo1.canister.ui.cardtools
 
+import androidx.compose.material3.AlertDialog
 import dev.seo1.canister.ui.components.excludedMissing
 import androidx.compose.runtime.rememberUpdatedState
 import dev.seo1.canister.ui.components.Tone
@@ -117,6 +118,7 @@ fun CardToolsScreen(
     var fs by rememberSaveable { mutableStateOf(FsChoice.AUTO) }
     var label by rememberSaveable(id) { mutableStateOf(device?.label ?: "") }
     var sonyBusy by remember { mutableStateOf(false) }
+    var ignoreAsk by remember { mutableStateOf<List<String>?>(null) }
 
     LaunchedEffect(id, reload) {
         if (id == null) return@LaunchedEffect
@@ -197,6 +199,7 @@ fun CardToolsScreen(
                 bs = backup, running = live.backupRunning[id]?.let { backupPhase(it.phase, it.files_done, it.files_total) },
                 enabled = !busy,
                 onRefresh = { scope.launch { repo.call { refreshBackupStatus(id) }.onFailure { showMessage(errorMessage(ctx, it)) } } },
+                onIgnore = { ignoreAsk = it },
             )
         }
 
@@ -347,6 +350,31 @@ fun CardToolsScreen(
         }
     }
 
+    ignoreAsk?.let { paths ->
+        AlertDialog(
+            onDismissRequest = { ignoreAsk = null },
+            title = { Text(stringResource(R.string.ignore_title)) },
+            text = { Text(paths.joinToString("\n") + "\n\n" + stringResource(R.string.ignore_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    ignoreAsk = null
+                    val devId = id ?: return@TextButton
+                    scope.launch {
+                        repo.call {
+                            val cur = settings().values["backup_ignore_globs"]
+                                ?.let { el -> runCatching { el.jsonArray.map { it.jsonPrimitive.content } }.getOrNull() }.orEmpty()
+                            val next = (cur + paths).distinct()
+                            patchSettings(JsonObject(mapOf("backup_ignore_globs" to JsonArray(next.map { JsonPrimitive(it) }))))
+                            refreshBackupStatus(devId)
+                        }.onSuccess { showMessage(ctx.getString(R.string.ignore_done)) }
+                            .onFailure { showMessage(errorMessage(ctx, it)) }
+                    }
+                }) { Text(stringResource(R.string.ignore_button)) }
+            },
+            dismissButton = { TextButton(onClick = { ignoreAsk = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
     dialog?.let { d ->
         ConfirmActionDialog(
             action = d.action, deviceId = id, body = d.body, title = d.title, confirmLabel = d.confirm,
@@ -444,8 +472,10 @@ private fun BackupSection(
     running: String?,
     enabled: Boolean,
     onRefresh: () -> Unit,
+    onIgnore: (List<String>) -> Unit,
 ) {
-    val warn = bs != null && bs.computed && bs.missing > 0
+    // 설정에서 뺀 파일만 없으면 경고색을 쓰지 않는다
+    val warn = bs != null && bs.computed && bs.missing - excludedMissing(bs) > 0
     SectionCard(
         stringResource(R.string.backup_status),
         container = if (warn) toneContainer(Tone.WARN).first else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -456,35 +486,42 @@ private fun BackupSection(
             else -> {
                 Text(stringResource(R.string.backed_of_total, bs.total, bs.backed_up), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 if (bs.missing > 0) {
-                    // "22 · 3.0 GB (영상 19, 기타 3)"
+                    // "22개 · 3.0 GB · 영상 19, 기타 3"
+                    val one = bs.missing_by_type.size == 1
                     val kinds = bs.missing_by_type.entries.sortedByDescending { it.value.count }
                         .map { (k, v) -> kindLabel(k) to v.count }
-                        .joinToString(", ") { (name, n) -> "$name $n" }
+                        .joinToString(", ") { (name, n) -> if (one) name else "$name $n" }
                     LabelValue(
                         stringResource(R.string.not_backed_up),
-                        "${bs.missing} · ${formatBytes(bs.missing_bytes)}" + if (kinds.isNotEmpty()) " ($kinds)" else "",
+                        stringResource(R.string.n_files, bs.missing) + " · " + formatBytes(bs.missing_bytes) +
+                            if (kinds.isNotEmpty()) " · $kinds" else "",
                     )
                 }
                 val ex = excludedMissing(bs)
                 if (ex > 0) {
-                    // 업로드 미리보기에 안 나오는 이유
-                    Text(
-                        (if (ex >= bs.missing) stringResource(R.string.missing_all_excluded) else stringResource(R.string.missing_some_excluded, ex)) +
-                            ". " + stringResource(R.string.ignore_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    // 왜 업로드 미리보기에 없는지 + 그 자리에서 무시하기
+                    val paths = bs.missing_excluded_sample
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (ex >= bs.missing) stringResource(R.string.missing_all_excluded) else stringResource(R.string.missing_some_excluded, ex),
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (paths.isNotEmpty() && paths.size == bs.missing_excluded) {
+                            FilledTonalButton(enabled = enabled, onClick = { onIgnore(paths) }) { Text(stringResource(R.string.ignore_button)) }
+                        }
+                    }
+                    if (paths.size != bs.missing_excluded) {
+                        Text(stringResource(R.string.ignore_hint), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 if (bs.ignored > 0) {
-                    LabelValue(stringResource(R.string.ignored_files), "${bs.ignored} · ${formatBytes(bs.ignored_bytes)}")
+                    LabelValue(stringResource(R.string.ignored_files), stringResource(R.string.n_files, bs.ignored) + " · " + formatBytes(bs.ignored_bytes))
                 }
                 LabelValue(
                     stringResource(R.string.checked_at),
                     formatTime(bs.checked_at) + if (bs.stale) " · " + stringResource(R.string.backup_stale) else "",
                 )
                 ExpandableList(stringResource(R.string.unbacked_sample), bs.missing_sample)
-                if (bs.missing_excluded_sample.isNotEmpty()) {
-                    ExpandableList(stringResource(R.string.excluded_sample), bs.missing_excluded_sample)
-                }
             }
         }
         if (running != null) {

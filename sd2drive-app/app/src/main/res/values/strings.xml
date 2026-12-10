@@ -385,7 +385,7 @@
     <string name="dash_drive_issue">Drive 문제</string>
     <string name="dash_undervoltage_short">전원 부족</string>
     <string name="dash_wait_start_detail">업로드 미리보기에서 시작해요</string>
-    <string name="ignored_files">무시한 파일</string>
+    <string name="ignored_files">무시 중</string>
     <string name="ignored_n">백업 확인에서 무시한 파일 %1$d개 (%2$s)</string>
     <string name="ignore_hint">필요 없는 파일이면 설정 → Pi 설정의 \"백업 확인에서 무시할 파일\"에 넣어 주세요.</string>
     <string name="dash_ignored">무시 %1$d개</string>
@@ -424,6 +424,10 @@
     <string name="dash_action_upload_some">업로드 미리보기로 %1$d개를 올려 주세요</string>
     <string name="missing_all_excluded">설정에서 빼서 안 올려요</string>
     <string name="missing_some_excluded">%1$d개는 설정에서 빼서 안 올려요</string>
-    <string name="excluded_sample">설정에서 뺀 파일</string>
     <string name="dash_done">백업 완료</string>
+    <string name="n_files">%1$d개</string>
+    <string name="ignore_button">무시하기</string>
+    <string name="ignore_title">백업 확인에서 무시할까요?</string>
+    <string name="ignore_text">앞으로 없는 파일로 세지 않아요. 포맷하면 함께 지워져요.</string>
+    <string name="ignore_done">무시 목록에 넣었어요</string>
 </resources>
