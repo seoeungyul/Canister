@@ -89,6 +89,13 @@ CREATE TABLE IF NOT EXISTS sonydb_backups (
     path TEXT, size INTEGER, groups TEXT, reason TEXT, drive_path TEXT
 );
 CREATE INDEX IF NOT EXISTS sonydb_backups_dev ON sonydb_backups(device_id, created_at);
+
+-- 업로드 때 적용할 EXIF 보정 (exifedit.py). edit 가 '{}' 면 보정을 지운 것 (history 는 교체 판단용으로 남긴다)
+CREATE TABLE IF NOT EXISTS exif_edits (
+    device_id TEXT NOT NULL, src_rel TEXT NOT NULL, size INTEGER, mtime REAL,
+    edit TEXT NOT NULL, result_md5 TEXT, result_size INTEGER, history TEXT, updated_at REAL,
+    PRIMARY KEY (device_id, src_rel)
+);
 """
 
 JOB_JSON_FIELDS = ("overrides", "settings", "summary")
@@ -334,6 +341,48 @@ class DB:
                       dest_rel: str, job_id: str) -> None:
         self.execute("INSERT OR REPLACE INTO uploads VALUES (?,?,?,?,?,?,?)",
                      (device_id, src_rel, size, mtime, dest_rel, job_id, time.time()))
+
+    def delete_upload(self, device_ids: list[str], src_rel: str, dest_rel: str) -> None:
+        self.execute(f"DELETE FROM uploads WHERE src_rel=? AND dest_rel=? AND device_id IN"
+                     f" ({','.join('?' * len(device_ids))})", (src_rel, dest_rel, *device_ids))
+
+    # --- EXIF 보정 (업로드 때 적용) ----------------------------------------
+    def _edit_row(self, r) -> dict:
+        return {"device_id": r["device_id"], "src_rel": r["src_rel"], "size": r["size"], "mtime": r["mtime"],
+                "edit": json.loads(r["edit"] or "{}"), "result_md5": r["result_md5"],
+                "result_size": r["result_size"], "history": json.loads(r["history"] or "[]"),
+                "updated_at": r["updated_at"]}
+
+    def exif_edits(self, device_ids: list[str]) -> dict[str, dict]:
+        """경로 → 보정 행 (지운 보정 포함). 크기·시각 검사는 호출한 쪽에서 (exif_edit_valid)."""
+        q = f"SELECT * FROM exif_edits WHERE device_id IN ({','.join('?' * len(device_ids))})"
+        out: dict[str, dict] = {}
+        for r in self.query(q, tuple(device_ids)):
+            row = self._edit_row(r)
+            if row["src_rel"] not in out or (row["updated_at"] or 0) > (out[row["src_rel"]]["updated_at"] or 0):
+                out[row["src_rel"]] = row
+        return out
+
+    @staticmethod
+    def exif_edit_valid(row: dict | None, size: int, mtime: float) -> bool:
+        return bool(row) and row["size"] == size and abs(row["mtime"] - mtime) < 1e-3
+
+    def exif_edit_put(self, device_ids: list[str], src_rel: str, size: int, mtime: float, edit: dict) -> None:
+        """보정을 저장(빈 dict 면 지움). 전에 올린 보정 결과의 md5 는 history 로 옮긴다."""
+        old = self.exif_edits(device_ids).get(src_rel)
+        history = list(old["history"]) if old else []
+        if old and old["result_md5"] and old["result_md5"] not in history:
+            history.append(old["result_md5"])
+        with self.transaction() as c:
+            c.execute(f"DELETE FROM exif_edits WHERE src_rel=? AND device_id IN"
+                      f" ({','.join('?' * len(device_ids))})", (src_rel, *device_ids))
+            c.execute("INSERT INTO exif_edits VALUES (?,?,?,?,?,?,?,?,?)",
+                      (device_ids[0], src_rel, size, mtime, json.dumps(edit, ensure_ascii=False), None, None,
+                       json.dumps(history[-20:]), time.time()))
+
+    def exif_edit_result(self, device_ids: list[str], src_rel: str, md5: str, size: int) -> None:
+        self.execute(f"UPDATE exif_edits SET result_md5=?, result_size=? WHERE src_rel=? AND device_id IN"
+                     f" ({','.join('?' * len(device_ids))})", (md5.lower(), size, src_rel, *device_ids))
 
     def upload_dests(self, device_ids: list[str], src_rel: str, size: int, mtime: float) -> list[str]:
         q = (f"SELECT dest_rel, size, mtime FROM uploads WHERE src_rel=? AND device_id IN"

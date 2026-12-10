@@ -206,6 +206,11 @@ class Rclone:
         if code != 0:
             raise make_error(err or out)
 
+    async def deletefile(self, path: str) -> None:
+        code, out, err = await self._run(["deletefile", path], timeout=120)
+        if code != 0:
+            raise make_error(err or out)
+
     async def copyto(self, src: str, dst: str) -> None:
         code, out, err = await self._run(["copyto", src, dst, *BASE_UPLOAD_OPTS], timeout=1800)
         if code != 0:

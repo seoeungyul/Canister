@@ -62,12 +62,19 @@ async def compute(*, root: str, device_id: str, lineage: list[str], card_label: 
     # 1) 카드 전체 계획 (scope=all)
     report("scanning")
 
+    # 업로드 때 적용하는 EXIF 보정: 계획 날짜(폴더)에 반영하고, 보정해 올린 사본도 백업으로 친다
+    edits = db.exif_edits(lineage)
+
+    def edit_get(r, s, m):
+        row = edits.get(r)
+        return row["edit"] or None if db.exif_edit_valid(row, s, m) else None
+
     def new_ctx() -> PlanContext:
         return PlanContext(
             root=root, device_id=device_id, card_label=card_label, settings=settings, profiles=profiles,
             meta_cache_get=lambda r, s, m: db.meta_get(device_id, r, s, m),
             meta_cache_put=lambda r, s, m, dt, cam: db.meta_put(device_id, r, s, m, dt, cam),
-            should_stop=should_stop)
+            should_stop=should_stop, edit_get=edit_get)
 
     def scan() -> tuple[list[CardEntry], set[str]]:
         # 업로드 설정(종류·확장자·기타 파일 등)으로 올릴 파일. 백업 상태는 카드 전체를 보지만,
@@ -110,14 +117,17 @@ async def compute(*, root: str, device_id: str, lineage: list[str], card_label: 
     for i, e in enumerate(entries):
         if should_stop and should_stop():
             raise asyncio.CancelledError()
+        row = edits.get(e.src_rel)
+        row = row if db.exif_edit_valid(row, e.size, e.mtime) else None
+        edited = {m for m in [row["result_md5"], *row["history"]] if m} if row else set()
         drive_md5s = []
         for c in e.candidates:
             d, _, n = c.rpartition("/")
             hit = listing.get(d, {}).get(n)
-            if hit and hit[0] == e.size and hit[1]:
+            if hit and hit[1] and (hit[0] == e.size or hit[1].lower() in edited):
                 drive_md5s.append(hit[1].lower())
-        ok = False
-        if drive_md5s:
+        ok = bool(edited & set(drive_md5s))
+        if drive_md5s and not ok:
             md5 = db.md5_get(lineage, e.src_rel, e.size, e.mtime)
             if md5 is None:
                 path = media.card_path(root, e.src_rel)

@@ -8,7 +8,8 @@ enum class CardAction(val path: String, val server: String) {
     FORMAT("format", "format"),
     DELETE_ORIGINALS("delete-originals", "delete_originals"),
     SONY_DELETE("sony-db/delete", "sonydb_delete"),
-    SONY_RESTORE("sony-db/restore", "sonydb_restore");
+    SONY_RESTORE("sony-db/restore", "sonydb_restore"),
+    DELETE_MEDIA("media/delete", "delete_media");
 
     companion object {
         fun fromServer(name: String?): CardAction? = entries.firstOrNull { it.server == name }
@@ -55,6 +56,10 @@ interface PiBackend {
     /** 원본 파일 전체 (사진 원본 보기용) */
     suspend fun original(deviceId: String, path: String): ByteArray?
     suspend fun selectExport(deviceId: String, body: JsonObject): SelectStarted
+    /** 업로드 때 적용할 EXIF 보정 (카드 원본은 그대로) */
+    suspend fun exifEdits(deviceId: String): ExifEdits
+    /** body: {files, exif} — exif 가 비면 보정을 지운다 */
+    suspend fun setExifEdits(deviceId: String, body: JsonObject): ExifEditResult
     suspend fun startJob(deviceId: String, overrides: JsonObject?): Job
     suspend fun jobs(limit: Int = 50, offset: Int = 0, deviceId: String? = null): JobList
     suspend fun job(id: String): Job

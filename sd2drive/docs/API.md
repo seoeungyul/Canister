@@ -174,7 +174,8 @@
 최근 것부터. 마운트가 안 돼 있으면 마운트한다 (다른 작업 중이면 `409 device_busy`).
 
 #### `GET /devices/{id}/media/thumb?path=&size=240` → `image/jpeg`
-size 는 240 / 480 / 1280 / 2560 중 가까운 것. RAW 는 내장 미리보기, 소니 영상은 THMBNL 썸네일로 만든다. 만들 수 없으면 `404 no_thumb`.
+size 는 240 / 480 / 1280 / 2560 중 가까운 것. RAW 는 내장 미리보기, JPG 는 1280 이하면 파일에 든 작은 사본(MPF, 소니는 1616px)으로, 소니 영상은 THMBNL 썸네일로 만든다. 만들 수 없으면 `404 no_thumb`.
+동시에 3개까지 만든다. 차례를 기다리는 사이 앱이 요청을 끊으면(스크롤로 지나감) 만들지 않는다.
 Pi 에 캐시한다 (`/var/lib/sd2drive/thumbs`, 300 MB 를 넘으면 오래된 것부터 지움).
 
 #### `GET /devices/{id}/media/file?path=` → 원본 파일
@@ -182,6 +183,18 @@ Pi 에 캐시한다 (`/var/lib/sd2drive/thumbs`, 300 MB 를 넘으면 오래된 
 
 #### `GET /devices/{id}/media/exif?path=` → `{ summary: [{key,label,value}], groups: [{group, tags:[{name,value}]}], editable: {태그: 값}, editable_labels }`
 exiftool 이 없으면 `501 exiftool_missing`.
+
+#### `GET /devices/{id}/exif-edits` → `{ device_id, items: [{ path, edit, uploaded }] }`
+#### `POST /devices/{id}/exif-edits` `{ files: [경로], exif: {shift_sec?, strip_gps?, set?} }` → `{ device_id, files, edit }`
+업로드 때 적용하는 EXIF 보정 (날짜가 틀어진 사진 고치기 등). **카드 파일은 바꾸지 않는다.**
+- `exif` 형식은 select-export 와 같다. 빈 객체 `{}` 면 보정을 지운다. 같은 파일에 다시 저장하면 바꿔 쓴다(더하지 않음). 사진만.
+- 보정은 (경로, 크기, 수정 시각) 에 묶인다. 카드 파일이 바뀌면 적용되지 않고 목록에도 나오지 않는다.
+- 계획: 보정한 촬영 시각으로 날짜 폴더를 정한다. 저장하면 세워 둔 계획은 지우고(시작할 때 새로) 백업 상태는 `stale`.
+- 업로드: staging 에 사본을 만들어 exiftool 로 고친 뒤 올린다(수정 시각은 원본+1초). 같은 보정 결과가 이미 있으면 건너뛴다.
+- 이미 올린 파일: 같은 이름의 Drive 파일이 이 카드 파일의 원본이나 예전 보정 결과면 덮어쓴다. 날짜가 바뀌어 다른 폴더로 가면, 업로드가 끝난 뒤 예전 폴더의 사본(원본·예전 보정 결과와 md5 가 같을 때만)을 지운다.
+- 보정을 지우고 다시 올리면 원본으로 되돌린다.
+- 백업 상태: 원본이나 (예전) 보정 결과 중 하나가 Drive 에 있으면 백업된 것으로 친다.
+- 업로드 중(`queued`/`running` 작업이 있을 때)에는 `409 device_busy`. 이벤트: `exif_edits_changed { device_id, files }`.
 
 #### `POST /devices/{id}/select-export` → `202 { started, device_id, dest, files }`
 ```json
@@ -192,6 +205,7 @@ exiftool 이 없으면 `501 exiftool_missing`.
 - EXIF 수정이 없으면: 이미 Drive 에 올린 원본이 있으면 Drive 안에서 복사, 없으면 카드에서 올린다. 같은 이름·같은 내용이 이미 있으면 건너뛴다.
 - EXIF 수정이 있으면: 카드 → Pi 임시 사본 → exiftool → 업로드. 바꿀 수 있는 필드: Artist, Copyright, ImageDescription, UserComment, Rating(0~5), DateTimeOriginal(`YYYY:MM:DD HH:MM:SS`, 모든 날짜에 적용).
 - 같은 이름이 다른 내용으로 있으면 `_1`, `_2` … 를 붙인다.
+- 업로드 때 적용할 보정(아래 `exif-edits`)은 셀렉 내보내기에 쓰지 않는다. 보내기 시트의 `exif` 만 쓴다.
 - 상태는 `exporting`. 이벤트: `select_progress { device_id, done, total, current }`, `select_finished { device_id, ok, dest, total, copied, uploaded, exists, failed, errors: [{path, message}] }`.
 
 ## 3. 작업 (Job)
@@ -282,12 +296,13 @@ exiftool 이 없으면 `501 exiftool_missing`.
 
 ## 5. 파괴적 작업: prepare → confirm
 
-카드에 쓰는 API는 **포맷, 원본 삭제, 소니 DB 삭제, 소니 DB 되돌리기** 네 가지뿐이고, 모두 이 두 단계로만 실행된다.
+카드에 쓰는 API는 **포맷, 원본 삭제, 고른 파일 삭제, 소니 DB 삭제, 소니 DB 되돌리기** 다섯 가지뿐이고, 모두 이 두 단계로만 실행된다.
 
 | 작업 | prepare | confirm |
 |---|---|---|
 | 포맷 | `POST /devices/{id}/format/prepare` `{ fs?: "auto"\|"exfat"\|"fat32", label? }` | `POST /devices/{id}/format` |
 | 원본 삭제 | `POST /devices/{id}/delete-originals/prepare` `{ media_types?: ["photo","video"] }` | `POST /devices/{id}/delete-originals` |
+| 고른 파일 삭제 (갤러리) | `POST /devices/{id}/media/delete/prepare` `{ files: [경로] }` | `POST /devices/{id}/media/delete` |
 | 소니 DB 삭제 | `POST /devices/{id}/sony-db/delete/prepare` `{ include_video_db?: bool }` | `POST /devices/{id}/sony-db/delete` |
 | 소니 DB 되돌리기 | `POST /devices/{id}/sony-db/restore/prepare` `{ backup_id }` | `POST /devices/{id}/sony-db/restore` |
 
@@ -307,6 +322,7 @@ confirm 본문: `{ "confirm_token": "c_..." }` → `202 { "started": true, "acti
 작업별 추가 필드:
 - 포맷: `"format": { "fs": "exfat", "label": "SONY_A7M2" }` (`auto`는 32GiB 초과 exFAT, 이하 FAT32. 라벨은 FS 규칙에 맞게 정리됨)
 - 원본 삭제: `delete_count`, `delete_bytes`, `media_types`
+- 고른 파일 삭제: `delete_count`, `delete_bytes`, `delete_not_uploaded`(이 Pi 로 올린 기록이 없는 개수). `backup_status` 는 `null`. 백업 여부와 상관없이 지운다(안 올린 파일은 `notes` 로 알림). 카메라 관리 파일은 400. 소니 DB 는 `sony_db_after_delete` 설정대로(원본 삭제와 같음). 상태 이름은 `deleting_originals`.
 - 소니 DB 삭제: `delete_groups: ["still_db"]`, `sony_db.groups`
 - 되돌리기: `backup`(백업 객체), `same_card`(false면 다른 카드의 백업 → 경고 표시)
 
@@ -320,7 +336,7 @@ confirm 본문: `{ "confirm_token": "c_..." }` → `202 { "started": true, "acti
 
 ### card_tool_finished 결과
 - 포맷: `{ old_device_id, new_device_id, fs, label, notes }` — 이어서 `device_removed(reason: formatted)`, 새 id로 `device_added`.
-- 원본 삭제: `{ deleted, freed_bytes, skipped_count, skipped[], failed_count, failed[], sony_db: {deleted}|null, notes }`
+- 원본 삭제·고른 파일 삭제: `{ deleted, freed_bytes, skipped_count, skipped[], failed_count, failed[], sony_db: {deleted}|null, notes }`. 고른 파일 삭제 뒤에는 세워 둔 업로드 계획을 지운다.
 - 소니 DB 삭제: `{ deleted, skipped, backup_id, groups, notes }`
 - 되돌리기: `{ written, groups, backup_before_restore, notes }`
 

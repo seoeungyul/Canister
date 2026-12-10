@@ -67,6 +67,7 @@ class PlanContext:
     camera_by_model: dict = field(default_factory=dict)
     excluded: dict = field(default_factory=dict)     # 이유 → 개수
     should_stop: Callable[[], bool] | None = None
+    edit_get: Callable | None = None     # (src_rel,size,mtime) -> 업로드 때 적용할 EXIF 보정 | None (exifedit)
 
 
 def _safe_label(label: str | None) -> str:
@@ -176,6 +177,9 @@ def plan_card(ctx: PlanContext, scope: str = "upload") -> Iterator[Planned]:
                 excluded(reason)
                 continue
         dt, cam = photo_meta(ctx, f)
+        if ctx.edit_get:
+            from .exifedit import adjust_datetime
+            dt = adjust_datetime(dt, ctx.edit_get(f.rel, f.size, f.mtime))
         _remember_camera(ctx, cam)
         subdir = _subdir(ctx, dt, cam)
         name = f.rel.rsplit("/", 1)[-1]

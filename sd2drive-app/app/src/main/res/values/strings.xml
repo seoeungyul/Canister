@@ -118,6 +118,7 @@
     <!-- 카드 작업 이름 -->
     <string name="action_format">포맷</string>
     <string name="action_delete_originals">원본 삭제</string>
+    <string name="action_delete_media">카드에서 삭제</string>
     <string name="action_sonydb_delete">소니 DB 삭제</string>
     <string name="action_sonydb_restore">소니 DB 되돌리기</string>
     <string name="action_sonydb_backup">소니 DB 백업</string>
@@ -434,7 +435,7 @@
     <string name="state_exporting">셀렉 보내는 중</string>
     <!-- 갤러리 -->
     <string name="gallery">갤러리</string>
-    <string name="gallery_note">카드 사진을 보고, 고른 것만 셀렉 폴더로 보내요</string>
+    <string name="gallery_note">카드 사진을 보고, 날짜·EXIF를 고치거나 지우고, 고른 것만 셀렉 폴더로 보내요</string>
     <string name="gallery_open">갤러리 열기</string>
     <string name="gallery_play">재생</string>
     <string name="gallery_play_unavailable">여기서는 볼 수 없어요</string>
@@ -449,6 +450,8 @@
     <string name="gallery_select_all">모두 선택</string>
     <string name="gallery_clear">선택 해제</string>
     <string name="gallery_send">셀렉으로 보내기</string>
+    <string name="gallery_send_short">보내기</string>
+    <string name="gallery_selected_short">%1$d개</string>
     <string name="gallery_raw_jpg">RAW+JPG</string>
     <string name="gallery_select">선택</string>
     <string name="gallery_selected">선택됨</string>
@@ -472,6 +475,40 @@
     <string name="send_fields">필드 바꾸기</string>
     <string name="send_field_keep">비우면 그대로</string>
     <string name="send_edit_note">EXIF를 바꾸는 파일은 Drive 안 복사 대신 카드에서 다시 올려요</string>
+    <!-- 갤러리: 업로드 때 적용하는 EXIF 보정 / 카드에서 삭제 -->
+    <string name="edit_title_one">EXIF 고치기</string>
+    <string name="edit_title_many">%1$d장 날짜·EXIF 고치기</string>
+    <string name="edit_how">카드 원본은 그대로 두고, 업로드할 때 고친 사본을 올려요. 이미 올린 사진은 다음 업로드 때 Drive에서 바꾸고, 날짜 폴더도 고친 날짜로 옮겨요.</string>
+    <string name="edit_skipped_videos">영상 %1$d개는 빼고 사진만 고쳐요</string>
+    <string name="edit_existing">이미 보정이 있는 %1$d장은 새 보정으로 바뀌어요</string>
+    <string name="edit_date">촬영 날짜·시간</string>
+    <string name="edit_date_keep">그대로</string>
+    <string name="edit_date_shift">시간 이동</string>
+    <string name="edit_date_set">시각 지정</string>
+    <string name="edit_days">일</string>
+    <string name="edit_set_label">촬영 시각 (YYYY:MM:DD HH:MM:SS)</string>
+    <string name="edit_set_ref">기준: %1$s · 지금 %2$s</string>
+    <string name="edit_set_ref_none">기준 사진(%1$s)에 촬영 시각이 없어 시각 지정을 쓸 수 없어요. 시간 이동을 써 주세요.</string>
+    <string name="edit_set_many">기준 사진을 이 시각으로 맞추고, 나머지 사진도 같은 만큼 옮겨요 (%1$s)</string>
+    <string name="edit_set_bad">YYYY:MM:DD HH:MM:SS 형식으로 적어 주세요</string>
+    <string name="edit_save">저장 (업로드할 때 적용)</string>
+    <string name="edit_clear">보정 지우기</string>
+    <string name="edit_saved">%1$d장에 보정을 저장했어요. 업로드할 때 적용돼요</string>
+    <string name="edit_cleared">%1$d장의 보정을 지웠어요</string>
+    <string name="edit_pending">업로드할 때 적용: %1$s</string>
+    <string name="edit_badge">보정</string>
+    <string name="edit_desc_shift">시간 %1$s</string>
+    <string name="edit_desc_set">촬영 시각 %1$s</string>
+    <string name="edit_desc_gps">위치 정보 빼기</string>
+    <string name="edit_desc_fields">%1$s 바꾸기</string>
+    <string name="gallery_edit">EXIF 고치기</string>
+    <string name="gallery_edit_dates">날짜·시간 고치기</string>
+    <string name="gallery_delete">카드에서 삭제</string>
+    <string name="delete_media_title">카드에서 %1$d개 지우기</string>
+    <string name="delete_media_confirm">지우기</string>
+    <string name="delete_media_count">%1$d개 · %2$s</string>
+    <string name="delete_media_note">카드에서 바로 지워요. Drive에 올린 사본은 그대로 남아요.</string>
+    <string name="delete_media_done">카드에서 %1$d개 지웠어요</string>
     <string name="send_go">%1$d개 보내기</string>
     <string name="send_bad_number">숫자를 입력해 주세요</string>
     <string name="lan_title">로컬 네트워크 권한이 필요해요</string>

@@ -1,5 +1,8 @@
 package dev.seo1.canister.data.demo
 
+import dev.seo1.canister.data.api.ExifEditItem
+import dev.seo1.canister.data.api.ExifEditResult
+import dev.seo1.canister.data.api.ExifEdits
 import dev.seo1.canister.data.api.SelectFinished
 import dev.seo1.canister.data.api.SelectProgress
 import dev.seo1.canister.data.api.SelectStarted
@@ -239,6 +242,19 @@ class DemoBackend(private val scope: CoroutineScope) : PiBackend {
             "UserComment" to "메모", "Rating" to "별점", "DateTimeOriginal" to "촬영 시각"),
     )
 
+    private val demoEdits = java.util.concurrent.ConcurrentHashMap<String, JsonObject>()
+
+    override suspend fun exifEdits(deviceId: String) =
+        ExifEdits(deviceId, demoEdits.map { (p, e) -> ExifEditItem(p, e) }.sortedBy { it.path })
+
+    override suspend fun setExifEdits(deviceId: String, body: JsonObject): ExifEditResult {
+        delay(300)
+        val files = body["files"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+        val e = body["exif"] as? JsonObject ?: JsonObject(emptyMap())
+        files.forEach { if (e.isEmpty()) demoEdits.remove(it) else demoEdits[it] = e }
+        return ExifEditResult(deviceId, files.size, e)
+    }
+
     override suspend fun selectExport(deviceId: String, body: JsonObject): SelectStarted {
         val files = body["files"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
         scope.launch {
@@ -351,6 +367,11 @@ class DemoBackend(private val scope: CoroutineScope) : PiBackend {
             CardAction.DELETE_ORIGINALS -> base.copy(delete_count = 790, delete_bytes = 11 * gb,
                 media_types = listOf("photo", "video"), notes = listOf("미백업 22개는 남깁니다."))
             CardAction.SONY_DELETE -> base.copy(delete_groups = listOf("still_db"))
+            CardAction.DELETE_MEDIA -> {
+                val n = body["files"]?.jsonArray?.size ?: 0
+                base.copy(delete_count = n, delete_bytes = n * 24_000_000L, delete_not_uploaded = 1,
+                    notes = listOf("이 중 1개는 이 Pi로 Drive에 올린 기록이 없어요. 지우면 되돌릴 수 없습니다."))
+            }
             CardAction.SONY_RESTORE -> {
                 val id = body["backup_id"]?.jsonPrimitive?.content
                 val b = (backups + otherBackups).firstOrNull { it.id == id } ?: backups.first()

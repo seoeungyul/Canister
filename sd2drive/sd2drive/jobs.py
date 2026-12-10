@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import backup_status, cardtools, config, gallery, paths, planner, safety, sonydb
+from . import backup_status, cardtools, config, gallery, media, paths, planner, safety, sonydb
 from .confirm import ConfirmError, ConfirmStore
 from .db import DB
 from .devices import DeviceInfo
@@ -34,8 +34,8 @@ from .uploader import Uploader, type_bucket
 log = logging.getLogger(__name__)
 
 FINISHED = ("done", "partial", "failed", "cancelled", "interrupted", "error")
-DESTRUCTIVE = ("format", "delete_originals", "sonydb_delete", "sonydb_restore")
-TOOL_STATE = {"format": "formatting", "delete_originals": "deleting_originals",
+DESTRUCTIVE = ("format", "delete_originals", "sonydb_delete", "sonydb_restore", "delete_media")
+TOOL_STATE = {"format": "formatting", "delete_originals": "deleting_originals", "delete_media": "deleting_originals",
               "sonydb_backup": "sonydb_backup", "sonydb_delete": "sonydb_delete",
               "sonydb_restore": "sonydb_restore"}
 
@@ -318,7 +318,7 @@ class JobManager:
             settings=settings, profiles=self.profiles,
             meta_cache_get=lambda r, s, m: self.db.meta_get(device_id, r, s, m),
             meta_cache_put=lambda r, s, m, dt, cam: self.db.meta_put(device_id, r, s, m, dt, cam),
-            should_stop=lambda: card.removed)
+            should_stop=lambda: card.removed, edit_get=self._edit_getter(card))
 
         def do_plan() -> int:
             n = 0
@@ -535,6 +535,7 @@ class JobManager:
                 return
             job = self.db.get_job(job_id)
 
+        self.uploader.load_edits(self.db.lineage(card.id))
         status, ecode, emsg = await self._upload_loop(card, job, cur)
 
         # 기록 + 정리
@@ -542,6 +543,8 @@ class JobManager:
             self._set_state("finishing", cur)
             with contextlib.suppress(RcloneError):
                 await self.uploader.record(job_id, card.id, settings)
+            with contextlib.suppress(RcloneError):
+                await self._remove_replaced(card, job_id, settings)
         else:
             # 카드가 빠졌어도 이미 올라간 파일 기록은 남긴다 (Drive 조회 없이)
             for f in self.db.iter_job_files(job_id, ("done", "exists")):
@@ -847,6 +850,34 @@ class JobManager:
             if card.sony_db_present:
                 resp["notes"].append("포맷 전에 소니 DB를 자동으로 백업합니다.")
 
+        elif action == "delete_media":
+            # 갤러리에서 고른 파일 지우기: 백업 여부와 상관없이 지운다 (안 올린 파일은 알린다)
+            rels = body.get("files")
+            if not isinstance(rels, list) or not rels or not all(isinstance(r, str) for r in rels):
+                raise bad_request("files 는 경로 목록이어야 합니다.")
+            lineage_ids = self.db.lineage(card.id)
+            files, not_uploaded = [], 0
+            for rel in dict.fromkeys(rels):
+                try:
+                    path = gallery.safe_path(card.mountpoint, rel)
+                except gallery.GalleryError as e:
+                    raise self._gallery_error(e)
+                kind = media.classify(rel, self.profiles)
+                if kind == media.SYSTEM:
+                    raise bad_request(f"카메라 시스템 파일은 지울 수 없습니다: {rel}")
+                st = os.stat(path)
+                files.append((rel, kind, st.st_size, st.st_mtime))
+                if not self.db.upload_dests(lineage_ids, rel, st.st_size, st.st_mtime):
+                    not_uploaded += 1
+            payload = {"files": files}
+            resp["backup_status"] = None        # 카드 전체 백업 현황은 여기서 헷갈리게 한다 (안 올린 파일은 아래에서 따로)
+            resp["delete_count"] = len(files)
+            resp["delete_bytes"] = sum(f[2] for f in files)
+            resp["delete_not_uploaded"] = not_uploaded
+            if not_uploaded:
+                resp["notes"].append(f"이 중 {not_uploaded}개는 이 Pi로 Drive에 올린 기록이 없어요. 지우면 되돌릴 수 없습니다.")
+            await self._sony_delete_notes(card, resp, files)
+
         elif action == "delete_originals":
             mt = body.get("media_types", ["photo", "video"])
             norm, err = config.validate_value("media_types", mt)
@@ -862,20 +893,7 @@ class JobManager:
                 allowed, blocked = False, "nothing_to_delete"
             if missing:
                 resp["notes"].append(f"Drive 백업이 확인되지 않은 {missing}개는 지우지 않고 남깁니다.")
-            mode = self.settings["sony_db_after_delete"]
-            if mode == "update" and card.sony_db_present and files:
-                todo, reason = await asyncio.get_running_loop().run_in_executor(
-                    None, sonydb.plan_update, card.mountpoint, [f[0] for f in files])
-                if reason:
-                    resp["notes"].append(f"소니 DB는 고칠 수 없어서 그대로 둡니다 ({reason}).")
-                    resp["notes"].append(sonydb.NOTE_REPAIR)
-                elif todo:
-                    resp["notes"].append(f"소니 DB를 백업하고, 지울 파일의 항목 {len(todo)}개를 DB에서 뺍니다 "
-                                         "(이미 없는 파일의 항목도 함께). 카메라 재생 화면에 '?'로 남지 않아요.")
-            elif mode == "delete":
-                resp["notes"].append("삭제 후 소니 DB를 백업하고 지워서 카메라가 새로 만들게 합니다.")
-            else:
-                resp["notes"].append(sonydb.NOTE_REPAIR)
+            await self._sony_delete_notes(card, resp, files)
 
         elif action == "sonydb_delete":
             inc_video = body.get("include_video_db")
@@ -965,6 +983,11 @@ class JobManager:
                 result = await self._do_format(card, payload)
             elif action == "delete_originals":
                 result = await self._do_delete_originals(card, payload)
+            elif action == "delete_media":
+                result = await self._do_delete_originals(card, payload, act="delete_media")
+                planned = self._planned_job(card.id)       # 세워 둔 업로드 계획은 지운 파일을 담고 있다
+                if planned:
+                    self.db.delete_job(planned["id"])
             elif action == "sonydb_delete":
                 result = await self._do_sonydb_delete(card, payload)
             elif action == "sonydb_restore":
@@ -1048,8 +1071,23 @@ class JobManager:
         return {"old_device_id": old_id, "new_device_id": new_id or None, "fs": p["fs"],
                 "label": p["label"], "notes": [cardtools.NOTE_FORMAT]}
 
-    async def _do_delete_originals(self, card: Card, p: dict) -> dict:
-        act = "delete_originals"
+    async def _sony_delete_notes(self, card: Card, resp: dict, files: list) -> None:
+        mode = self.settings["sony_db_after_delete"]
+        if mode == "update" and card.sony_db_present and files:
+            todo, reason = await asyncio.get_running_loop().run_in_executor(
+                None, sonydb.plan_update, card.mountpoint, [f[0] for f in files])
+            if reason:
+                resp["notes"].append(f"소니 DB는 고칠 수 없어서 그대로 둡니다 ({reason}).")
+                resp["notes"].append(sonydb.NOTE_REPAIR)
+            elif todo:
+                resp["notes"].append(f"소니 DB를 백업하고, 지울 파일의 항목 {len(todo)}개를 DB에서 뺍니다 "
+                                     "(이미 없는 파일의 항목도 함께). 카메라 재생 화면에 '?'로 남지 않아요.")
+        elif mode == "delete":
+            resp["notes"].append("삭제 후 소니 DB를 백업하고 지워서 카메라가 새로 만들게 합니다.")
+        else:
+            resp["notes"].append(sonydb.NOTE_REPAIR)
+
+    async def _do_delete_originals(self, card: Card, p: dict, act: str = "delete_originals") -> dict:
         loop = asyncio.get_running_loop()
         files = [tuple(f) for f in p["files"]]
         self._tool_progress(act, card, "deleting", f"{len(files)}개 파일 삭제 중", total=len(files))
@@ -1116,6 +1154,100 @@ class JobManager:
         return {"written": len(res["written"]), "groups": res["groups"], "backup_before_restore": rec["id"],
                 "notes": [sonydb.NOTE_REPAIR]}
 
+    # ------------------------------------------------------------------ EXIF 보정 (업로드 때 적용)
+    def _edit_getter(self, card: Card):
+        rows = self.db.exif_edits(self.db.lineage(card.id))
+
+        def get(rel, size, mtime):
+            r = rows.get(rel)
+            return (r["edit"] or None) if self.db.exif_edit_valid(r, size, mtime) else None
+        return get
+
+    async def exif_edits_list(self, device_id: str) -> dict:
+        card = self._card(device_id)
+        root = await self._mounted_root(card)
+        rows = self.db.exif_edits(self.db.lineage(card.id))
+        items = []
+        for rel, r in sorted(rows.items()):
+            if not r["edit"]:
+                continue
+            try:
+                st = os.stat(gallery.safe_path(root, rel))
+            except (gallery.GalleryError, OSError):
+                continue
+            if self.db.exif_edit_valid(r, st.st_size, st.st_mtime):
+                items.append({"path": rel, "edit": r["edit"], "uploaded": bool(r["result_md5"])})
+        return {"device_id": card.id, "items": items}
+
+    async def exif_edits_set(self, device_id: str, body: dict) -> dict:
+        """POST /devices/{id}/exif-edits {files, exif} — exif 가 비면 보정을 지운다. 사진만."""
+        from . import exifedit
+        card = self._card(device_id)
+        files = body.get("files")
+        if not isinstance(files, list) or not files or not all(isinstance(f, str) for f in files):
+            raise bad_request("files 는 경로 목록이어야 합니다.")
+        try:
+            edit = exifedit.normalize(body.get("exif"))
+        except gallery.GalleryError as e:
+            raise self._gallery_error(e)
+        if edit and not gallery.exiftool_binary():
+            raise self._gallery_error(gallery.GalleryError("exiftool_missing", "Pi에 exiftool이 없습니다."))
+        if self.db.one("SELECT 1 FROM jobs WHERE device_id=? AND status IN ('queued','running')", (card.id,)):
+            raise ApiError(409, "device_busy", "업로드 중에는 보정을 바꿀 수 없습니다.")
+        root = await self._mounted_root(card)
+        lineage = self.db.lineage(card.id)
+        targets = []
+        for rel in dict.fromkeys(files):
+            try:
+                path = gallery.safe_path(root, rel)
+            except gallery.GalleryError as e:
+                raise self._gallery_error(e)
+            if media.classify(rel, self.profiles) != media.PHOTO:
+                raise bad_request(f"사진만 보정할 수 있습니다: {rel}")
+            st = os.stat(path)
+            targets.append((rel, st.st_size, st.st_mtime))
+        for rel, size, mtime in targets:
+            self.db.exif_edit_put([card.id, *[x for x in lineage if x != card.id]], rel, size, mtime, edit)
+        # 계획(폴더 날짜)과 백업 상태가 바뀌므로: 세워 둔 계획은 버리고(시작할 때 새로) 백업 상태는 다시 확인 필요로
+        planned = self._planned_job(card.id)
+        if planned and not self.op_lock.locked():
+            self.db.delete_job(planned["id"])
+            self._set_state(self._idle_state())
+        self._mark_backup_stale(card.id)
+        self.bus.emit("exif_edits_changed", {"device_id": card.id, "files": len(targets)})
+        return {"device_id": card.id, "files": len(targets), "edit": edit}
+
+    async def _remove_replaced(self, card: Card, job_id: str, settings: dict) -> None:
+        """보정해서 다른 폴더(고친 날짜)로 올린 파일: 예전 폴더에 남은 보정 전 사본을 지운다.
+        Drive 파일이 이 카드 파일의 원본이나 예전 보정 결과와 같을 때만 (다른 파일은 건드리지 않음)."""
+        lineage = self.db.lineage(card.id)
+        rows = self.db.exif_edits(lineage)
+        if not rows:
+            return
+        remote = settings["drive_remote"]
+        listings: dict[str, dict] = {}
+        for f in self.db.iter_job_files(job_id, ("done", "exists")):
+            r = rows.get(f["src_rel"])
+            if f["kind"] == planner.PREVIEW or not self.db.exif_edit_valid(r, f["size"], f["mtime"]):
+                continue
+            new = f"{f['dest_dir']}/{f['dest_name']}" if f["dest_dir"] else f["dest_name"]
+            known = set(r["history"]) | {m for m in [self.db.md5_get(lineage, f["src_rel"], f["size"], f["mtime"])] if m}
+            if not r["edit"] and r["result_md5"]:
+                known.add(r["result_md5"])
+            for old in self.db.upload_dests(lineage, f["src_rel"], f["size"], f["mtime"]):
+                if old == new:
+                    continue
+                d, _, n = old.rpartition("/")
+                if d not in listings:
+                    items = await self.rclone.lsjson(self.rclone.remote_path(remote, d), hashes=True)
+                    listings[d] = {it["Name"]: (it.get("md5") or "").lower() for it in items}
+                md5 = listings[d].get(n)
+                if md5 and md5 in known:
+                    await self.rclone.deletefile(self.rclone.remote_path(remote, old))
+                    log.info("보정 전 사본 정리: %s → %s", old, new)
+                if md5 is None or md5 in known:
+                    self.db.delete_upload(lineage, f["src_rel"], old)
+
     # ------------------------------------------------------------------ 갤러리 / 셀렉
     _thumb_sem: asyncio.Semaphore | None = None
 
@@ -1138,15 +1270,29 @@ class JobManager:
         root = await self._mounted_root(card)
         loop = asyncio.get_running_loop()
         items = await loop.run_in_executor(None, gallery.list_media, root, self.profiles)
+        # 촬영 시각 (계획 때 읽어 둔 EXIF, 보정 반영). 날짜별 묶음에 쓴다. 아직 모르면 없음 → 앱은 파일 시각으로
+        from .exifedit import adjust_datetime
+        edit_get = self._edit_getter(card)
+        for it in items:
+            if it["kind"] != media.PHOTO:
+                continue
+            m = self.db.meta_get(card.id, it["path"], it["size"], it["mtime"])
+            dt = datetime.fromisoformat(m[0]) if m and m[0] else None
+            e = edit_get(it["path"], it["size"], it["mtime"])
+            dt = adjust_datetime(dt, e) if e else dt
+            if dt:
+                it["taken"] = dt.replace(tzinfo=None).isoformat(timespec="seconds")
         return {"device_id": card.id, "total": len(items), "items": items}
 
-    async def gallery_thumb(self, device_id: str, rel: str, size: int) -> bytes | None:
+    async def gallery_thumb(self, device_id: str, rel: str, size: int, gone=None) -> bytes | None:
         card = self._card(device_id)
         root = await self._mounted_root(card)
         if self._thumb_sem is None:
-            self._thumb_sem = asyncio.Semaphore(2)     # Pi 3B+: 동시에 둘까지만 디코딩
+            self._thumb_sem = asyncio.Semaphore(3)     # Pi 3B+ (4코어): 업로드용으로 하나는 남긴다
         loop = asyncio.get_running_loop()
         async with self._thumb_sem:
+            if gone and gone():
+                return None
             try:
                 return await loop.run_in_executor(None, gallery.thumb, paths.var_dir() / "thumbs",
                                                   card.id, root, rel, size)

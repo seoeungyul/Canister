@@ -408,6 +408,7 @@ fun CardToolsScreen(
                     )
                     Text(stringResource(R.string.delete_originals_note), style = MaterialTheme.typography.bodySmall)
                 }
+                CardAction.DELETE_MEDIA -> {}
                 CardAction.SONY_DELETE -> {
                     val names = prep.delete_groups.map { g -> sony?.detection?.groups?.get(g)?.label ?: g }
                     Text(stringResource(R.string.sony_delete_groups, names.joinToString(", ")), fontWeight = FontWeight.SemiBold)

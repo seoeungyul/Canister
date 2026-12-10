@@ -114,5 +114,6 @@ fun actionLabel(server: String?): String = when (server) {
     "sonydb_delete" -> stringResource(R.string.action_sonydb_delete)
     "sonydb_restore" -> stringResource(R.string.action_sonydb_restore)
     "sonydb_backup" -> stringResource(R.string.action_sonydb_backup)
+    "delete_media" -> stringResource(R.string.action_delete_media)
     else -> server ?: ""
 }

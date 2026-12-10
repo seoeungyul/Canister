@@ -119,6 +119,19 @@ import kotlinx.serialization.json.put
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import dev.seo1.canister.data.api.CardAction
+import dev.seo1.canister.ui.components.ConfirmActionDialog
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 
 // ---------------------------------------------------------------- 썸네일
 
@@ -162,7 +175,10 @@ private fun Thumb(repo: PiRepository, deviceId: String, item: MediaItem, size: I
 /** 화면의 한 칸. RAW+JPG 로 같이 찍은 건 한 칸으로 묶고, 고르면 둘 다 간다. */
 private data class Tile(val key: String, val shown: MediaItem, val members: List<MediaItem>) {
     val pair get() = members.size > 1
-    val mtime get() = shown.mtime
+    /** 촬영 시각 (EXIF, 보정 반영). 모르면 파일 시각 */
+    val time: java.time.LocalDateTime = members.firstNotNullOfOrNull { m ->
+        m.taken?.let { runCatching { java.time.LocalDateTime.parse(it) }.getOrNull() }
+    } ?: java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli((shown.mtime * 1000).toLong()), java.time.ZoneId.systemDefault())
 }
 
 private fun tilesOf(items: List<MediaItem>): List<Tile> {
@@ -176,13 +192,13 @@ private fun tilesOf(items: List<MediaItem>): List<Tile> {
     return groups.map { (k, m) ->
         val shown = m.firstOrNull { !it.raw } ?: m.first()
         Tile(k, shown, m)
-    }
+    }.sortedWith(compareByDescending<Tile> { it.time }.thenBy { it.key })
 }
 
 private enum class Filter { ALL, PHOTO, VIDEO }
 
-private val dayFmt = SimpleDateFormat("M월 d일 (E)", Locale.KOREAN)
-private fun dayOf(t: Double) = dayFmt.format(Date((t * 1000).toLong()))
+private val dayFmt = java.time.format.DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
+private fun dayOf(t: java.time.LocalDateTime): String = t.format(dayFmt)
 
 // ---------------------------------------------------------------- 화면
 
@@ -203,6 +219,15 @@ fun GalleryScreen(initialDeviceId: String?, showMessage: (String) -> Unit) {
     val selected = remember(id) { mutableStateMapOf<String, Tile>() }
     var detail by remember { mutableStateOf<Tile?>(null) }
     var sending by remember { mutableStateOf(false) }
+    // 업로드 때 적용할 EXIF 보정 (경로 → 보정)
+    var edits by remember(id) { mutableStateOf<Map<String, JsonObject>>(emptyMap()) }
+    var editsReload by remember { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf<List<MediaItem>?>(null) }
+    var deleting by remember { mutableStateOf<List<MediaItem>?>(null) }
+    LaunchedEffect(id, editsReload) {
+        if (id == null) return@LaunchedEffect
+        repo.call { exifEdits(id) }.onSuccess { r -> edits = r.items.associate { it.path to it.edit } }
+    }
 
     LaunchedEffect(id, reload) {
         if (id == null) return@LaunchedEffect
@@ -281,7 +306,7 @@ fun GalleryScreen(initialDeviceId: String?, showMessage: (String) -> Unit) {
                         var lastDay: String? = null
                         val rows = mutableListOf<Any>()
                         for (t in tiles) {
-                            val d = dayOf(t.mtime)
+                            val d = dayOf(t.time)
                             if (d != lastDay) { rows += d; lastDay = d }
                             rows += t
                         }
@@ -293,7 +318,7 @@ fun GalleryScreen(initialDeviceId: String?, showMessage: (String) -> Unit) {
                                 val t = row as Tile
                                 val isSel = t.key in selected
                                 TileView(
-                                    repo, id, t, isSel, selecting,
+                                    repo, id, t, isSel, selecting, edited = t.members.any { it.path in edits },
                                     onClick = {
                                         if (selecting) { if (isSel) selected.remove(t.key) else selected[t.key] = t } else detail = t
                                     },
@@ -313,12 +338,22 @@ fun GalleryScreen(initialDeviceId: String?, showMessage: (String) -> Unit) {
                 ) {
                     Row(Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { selected.clear() }) { Icon(Icons.Filled.Close, stringResource(R.string.gallery_clear)) }
-                        Text(stringResource(R.string.gallery_selected_n, selected.values.sumOf { it.members.size }),
-                            Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        TextButton(onClick = { tiles.forEach { selected[it.key] = it } }) { Text(stringResource(R.string.gallery_select_all)) }
+                        Text(stringResource(R.string.gallery_selected_short, selected.values.sumOf { it.members.size }),
+                            Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false,
+                            overflow = TextOverflow.Ellipsis)
+                        IconButton(onClick = { tiles.forEach { selected[it.key] = it } }) {
+                            Icon(Icons.Filled.SelectAll, stringResource(R.string.gallery_select_all))
+                        }
+                        val chosen = selected.values.flatMap { it.members }
+                        IconButton(onClick = { editing = chosen }, enabled = chosen.any { it.kind == "photo" }) {
+                            Icon(Icons.Filled.EditCalendar, stringResource(R.string.gallery_edit_dates))
+                        }
+                        IconButton(onClick = { deleting = chosen }, enabled = live.select == null) {
+                            Icon(Icons.Filled.Delete, stringResource(R.string.gallery_delete))
+                        }
                         Button(onClick = { sending = true }, enabled = live.select == null) {
                             Icon(Icons.Filled.Send, null, Modifier.size(18.dp))
-                            Text(stringResource(R.string.gallery_send), Modifier.padding(start = 6.dp))
+                            Text(stringResource(R.string.gallery_send_short), Modifier.padding(start = 6.dp), maxLines = 1)
                         }
                     }
                 }
@@ -327,9 +362,60 @@ fun GalleryScreen(initialDeviceId: String?, showMessage: (String) -> Unit) {
     }
 
     detail?.let { t ->
-        DetailDialog(repo, id, t, isSelected = t.key in selected,
+        DetailDialog(repo, id, t, isSelected = t.key in selected, edit = t.members.firstNotNullOfOrNull { edits[it.path] },
             onToggle = { if (t.key in selected) selected.remove(t.key) else selected[t.key] = t },
+            onEdit = { editing = t.members },
+            onDelete = { deleting = t.members },
             onClose = { detail = null })
+    }
+
+    editing?.let { files ->
+        val photos = files.filter { it.kind == "photo" }
+        EditSheet(
+            repo, id, photos, skippedVideos = files.size - photos.size, edits = edits,
+            onDismiss = { editing = null },
+            onSave = { exif ->
+                val shots = photos.map { it.path.substringBeforeLast('.') }.distinct().size
+                scope.launch {
+                    repo.call {
+                        setExifEdits(id, buildJsonObject {
+                            put("files", JsonArray(photos.map { JsonPrimitive(it.path) }))
+                            put("exif", exif)
+                        })
+                    }.onSuccess {
+                        editing = null
+                        editsReload++
+                        showMessage(ctx.getString(if (exif.isEmpty()) R.string.edit_cleared else R.string.edit_saved, shots))
+                    }.onFailure { showMessage(errorMessage(ctx, it)) }
+                }
+            },
+        )
+    }
+
+    deleting?.let { files ->
+        ConfirmActionDialog(
+            action = CardAction.DELETE_MEDIA, deviceId = id,
+            body = buildJsonObject { put("files", JsonArray(files.map { JsonPrimitive(it.path) })) },
+            title = stringResource(R.string.delete_media_title, files.size),
+            confirmLabel = stringResource(R.string.delete_media_confirm),
+            onDismiss = { deleting = null },
+            onFinished = { ev ->
+                deleting = null
+                if (ev.ok) {
+                    showMessage(ctx.getString(R.string.delete_media_done, ev.result?.get("deleted")?.jsonPrimitive?.intOrNull ?: 0))
+                    selected.clear()
+                    detail = null
+                } else {
+                    showMessage(ev.error?.message ?: ctx.getString(R.string.tool_failed, ctx.getString(R.string.action_delete_media)))
+                }
+                reload++
+                editsReload++
+            },
+        ) { prep ->
+            Text(stringResource(R.string.delete_media_count, prep.delete_count ?: 0, formatBytes(prep.delete_bytes ?: 0)),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.delete_media_note), style = MaterialTheme.typography.bodySmall)
+        }
     }
 
     if (sending) {
@@ -348,7 +434,7 @@ fun GalleryScreen(initialDeviceId: String?, showMessage: (String) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TileView(repo: PiRepository, deviceId: String, t: Tile, selected: Boolean, selecting: Boolean,
+private fun TileView(repo: PiRepository, deviceId: String, t: Tile, selected: Boolean, selecting: Boolean, edited: Boolean,
                      onClick: () -> Unit, onLongClick: () -> Unit) {
     val desc = t.members.joinToString(", ") { it.name }
     Box(
@@ -366,6 +452,14 @@ private fun TileView(repo: PiRepository, deviceId: String, t: Tile, selected: Bo
                 color = Color.White, style = MaterialTheme.typography.labelSmall,
             )
         }
+        if (edited) {
+            Icon(
+                Icons.Filled.EditCalendar, stringResource(R.string.edit_badge),
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp)
+                    .background(MaterialTheme.colorScheme.tertiaryContainer, CircleShape).padding(3.dp),
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+        }
         if (selecting) {
             Icon(
                 if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null,
@@ -380,7 +474,8 @@ private fun TileView(repo: PiRepository, deviceId: String, t: Tile, selected: Bo
 // ---------------------------------------------------------------- 크게 보기 + EXIF
 
 @Composable
-private fun DetailDialog(repo: PiRepository, deviceId: String, t: Tile, isSelected: Boolean, onToggle: () -> Unit, onClose: () -> Unit) {
+private fun DetailDialog(repo: PiRepository, deviceId: String, t: Tile, isSelected: Boolean, edit: JsonObject?,
+                         onToggle: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
     var shown by remember(t.key) { mutableStateOf(t.shown) }
     val exif by produceState<Result<ExifInfo>?>(null, shown.path) {
         value = repo.call { exif(deviceId, shown.path) }
@@ -413,12 +508,33 @@ private fun DetailDialog(repo: PiRepository, deviceId: String, t: Tile, isSelect
                             }
                         }
                     }
-                    if (shown.kind == "photo") {
+                    item {
+                        FlowRow(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (shown.kind == "photo") {
+                                OutlinedButton(onClick = { fullOpen = true }) {
+                                    Icon(Icons.Filled.ZoomIn, null, Modifier.size(18.dp))
+                                    Text(stringResource(if (shown.raw) R.string.gallery_full_raw else R.string.gallery_full),
+                                        Modifier.padding(start = 8.dp))
+                                }
+                                OutlinedButton(onClick = onEdit) {
+                                    Icon(Icons.Filled.EditCalendar, null, Modifier.size(18.dp))
+                                    Text(stringResource(R.string.gallery_edit), Modifier.padding(start = 8.dp))
+                                }
+                            }
+                            OutlinedButton(onClick = onDelete,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                                Icon(Icons.Filled.Delete, null, Modifier.size(18.dp))
+                                Text(stringResource(R.string.gallery_delete), Modifier.padding(start = 8.dp))
+                            }
+                        }
+                    }
+                    if (edit != null) {
                         item {
-                            OutlinedButton(onClick = { fullOpen = true }, Modifier.padding(start = 16.dp, top = 8.dp)) {
-                                Icon(Icons.Filled.ZoomIn, null, Modifier.size(18.dp))
-                                Text(stringResource(if (shown.raw) R.string.gallery_full_raw else R.string.gallery_full),
-                                    Modifier.padding(start = 8.dp))
+                            Surface(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                                shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+                                Text(stringResource(R.string.edit_pending, describeEdit(edit)), Modifier.padding(12.dp),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
@@ -565,6 +681,181 @@ private fun SendSheet(repo: PiRepository, files: List<String>, onDismiss: () -> 
     }
 }
 
+// ---------------------------------------------------------------- EXIF 보정 (업로드 때 적용)
+
+private val DT_FMT = java.time.format.DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
+private fun parseDt(s: String?): java.time.LocalDateTime? =
+    s?.trim()?.takeIf { it.isNotEmpty() }?.let { runCatching { java.time.LocalDateTime.parse(it, DT_FMT) }.getOrNull() }
+
+private fun formatShift(sec: Long): String {
+    var r = kotlin.math.abs(sec)
+    val d = r / 86400; r %= 86400
+    val h = r / 3600; r %= 3600
+    val m = r / 60; val s = r % 60
+    val parts = listOfNotNull(d.takeIf { it > 0 }?.let { "${it}일" }, h.takeIf { it > 0 }?.let { "${it}시간" },
+        m.takeIf { it > 0 }?.let { "${it}분" }, s.takeIf { it > 0 }?.let { "${it}초" })
+    return (if (sec < 0) "−" else "+") + parts.ifEmpty { listOf("0분") }.joinToString(" ")
+}
+
+@Composable
+private fun describeEdit(e: JsonObject): String {
+    val parts = mutableListOf<String>()
+    e["shift_sec"]?.jsonPrimitive?.longOrNull?.takeIf { it != 0L }?.let { parts += stringResource(R.string.edit_desc_shift, formatShift(it)) }
+    val set = e["set"] as? JsonObject
+    set?.get("DateTimeOriginal")?.jsonPrimitive?.contentOrNull?.let { parts += stringResource(R.string.edit_desc_set, it) }
+    if (e["strip_gps"]?.jsonPrimitive?.booleanOrNull == true) parts += stringResource(R.string.edit_desc_gps)
+    val others = set?.keys?.filter { it != "DateTimeOriginal" }?.map { EDIT_LABELS[it]?.substringBefore(" (") ?: it }.orEmpty()
+    if (others.isNotEmpty()) parts += stringResource(R.string.edit_desc_fields, others.joinToString(", "))
+    return parts.joinToString(" · ")
+}
+
+private enum class DateMode { KEEP, SHIFT, SET }
+
+/** 고른 사진(들)의 보정. 한 장이면 촬영 시각을 그대로 지정, 여러 장이면 기준 사진을 맞춘 만큼 모두 옮긴다. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun EditSheet(repo: PiRepository, deviceId: String, photos: List<MediaItem>, skippedVideos: Int,
+                      edits: Map<String, JsonObject>, onDismiss: () -> Unit, onSave: (JsonObject) -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val shots = remember(photos) { photos.map { it.path.substringBeforeLast('.') }.distinct().size }
+    val single = shots == 1
+    val ref = remember(photos) { photos.minByOrNull { it.mtime } }
+    // 기준 사진의 지금 촬영 시각: null = 읽는 중, "" = 없음
+    val refDt by produceState<String?>(null, ref?.path) {
+        value = ref?.let { r -> repo.call { exif(deviceId, r.path) }.getOrNull()?.summary?.firstOrNull { it.key == "DateTimeOriginal" }?.value } ?: ""
+    }
+    val existing = photos.filter { it.path in edits }
+    val existingShots = existing.map { it.path.substringBeforeLast('.') }.distinct().size
+    // 고른 사진의 보정이 모두 같으면 그것으로 채워 둔다
+    val cur = remember(photos) { photos.map { edits[it.path] }.distinct().singleOrNull() }
+    val curSet = cur?.get("set") as? JsonObject
+    val curDto = curSet?.get("DateTimeOriginal")?.jsonPrimitive?.contentOrNull
+    val curShift = cur?.get("shift_sec")?.jsonPrimitive?.longOrNull ?: 0L
+
+    var mode by remember { mutableStateOf(when { curDto != null -> DateMode.SET; curShift != 0L -> DateMode.SHIFT; single -> DateMode.KEEP; else -> DateMode.SHIFT }) }
+    var plus by remember { mutableStateOf(curShift >= 0) }
+    val a = kotlin.math.abs(curShift)
+    var days by remember { mutableStateOf(if (a >= 86400) (a / 86400).toString() else "") }
+    var hours by remember { mutableStateOf(if (a % 86400 >= 3600) (a % 86400 / 3600).toString() else "") }
+    var minutes by remember { mutableStateOf(if (a % 3600 >= 60) (a % 3600 / 60).toString() else "") }
+    var setText by remember { mutableStateOf(curDto ?: "") }
+    LaunchedEffect(refDt) { if (setText.isBlank() && !refDt.isNullOrBlank()) setText = refDt!! }
+    var stripGps by remember { mutableStateOf(cur?.get("strip_gps")?.jsonPrimitive?.booleanOrNull == true) }
+    val fields = remember {
+        mutableStateMapOf<String, String>().apply {
+            curSet?.forEach { (k, v) -> if (k != "DateTimeOriginal") put(k, v.jsonPrimitive.content) }
+        }
+    }
+    var fieldsOpen by remember { mutableStateOf(fields.isNotEmpty()) }
+
+    fun num(s: String): Long? = if (s.isBlank()) 0L else s.toLongOrNull()
+    val target = parseDt(setText)
+    val shiftSec: Long? = when (mode) {
+        DateMode.KEEP -> 0L
+        DateMode.SHIFT -> {
+            val d = num(days); val h = num(hours); val m = num(minutes)
+            if (d != null && h != null && m != null) (d * 86400 + h * 3600 + m * 60) * (if (plus) 1 else -1) else null
+        }
+        DateMode.SET -> if (single) 0L else parseDt(refDt)?.let { r -> target?.let { java.time.Duration.between(r, it).seconds } }
+    }
+    val setOne = mode == DateMode.SET && single && target != null && target != parseDt(refDt)
+    val anyField = fields.values.any { it.isNotBlank() }
+    val canSave = shiftSec != null && (mode != DateMode.SET || target != null) && refDt != null &&
+        (setOne || shiftSec != 0L || stripGps || anyField)
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(if (single) stringResource(R.string.edit_title_one) else stringResource(R.string.edit_title_many, shots),
+                style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.edit_how), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (skippedVideos > 0) Text(stringResource(R.string.edit_skipped_videos, skippedVideos), style = MaterialTheme.typography.bodySmall)
+            if (existingShots > 0 && cur == null) Text(stringResource(R.string.edit_existing, existingShots), style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            Text(stringResource(R.string.edit_date), style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(mode == DateMode.KEEP, { mode = DateMode.KEEP }, label = { Text(stringResource(R.string.edit_date_keep)) })
+                FilterChip(mode == DateMode.SHIFT, { mode = DateMode.SHIFT }, label = { Text(stringResource(R.string.edit_date_shift)) })
+                FilterChip(mode == DateMode.SET, { mode = DateMode.SET }, label = { Text(stringResource(R.string.edit_date_set)) })
+            }
+            when (mode) {
+                DateMode.KEEP -> {}
+                DateMode.SHIFT -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(plus, { plus = true }, label = { Text("+") })
+                        FilterChip(!plus, { plus = false }, label = { Text("−") })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(days, { days = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), singleLine = true,
+                            label = { Text(stringResource(R.string.edit_days)) }, isError = num(days) == null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(hours, { hours = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), singleLine = true,
+                            label = { Text(stringResource(R.string.send_shift_hours)) }, isError = num(hours) == null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), singleLine = true,
+                            label = { Text(stringResource(R.string.send_shift_minutes)) }, isError = num(minutes) == null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    }
+                    if (shiftSec != null && shiftSec != 0L && !refDt.isNullOrBlank()) {
+                        parseDt(refDt)?.let { r ->
+                            Text("${ref?.name}: $refDt → ${r.plusSeconds(shiftSec).format(DT_FMT)}",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                DateMode.SET -> {
+                    if (!single && refDt == "") {
+                        Text(stringResource(R.string.edit_set_ref_none, ref?.name ?: ""), color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        OutlinedTextField(setText, { setText = it.take(19) }, Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text(stringResource(R.string.edit_set_label)) }, isError = target == null,
+                            supportingText = { if (target == null) Text(stringResource(R.string.edit_set_bad)) })
+                        if (!refDt.isNullOrBlank()) {
+                            Text(stringResource(R.string.edit_set_ref, ref?.name ?: "", refDt!!), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!single && shiftSec != null) {
+                            Text(stringResource(R.string.edit_set_many, formatShift(shiftSec)), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+            SwitchRow(stripGps, { stripGps = it }) { Text(stringResource(R.string.send_strip_gps), Modifier.weight(1f)) }
+            SwitchRow(fieldsOpen, { fieldsOpen = it }) { Text(stringResource(R.string.send_fields), Modifier.weight(1f)) }
+            if (fieldsOpen) {
+                EDIT_ORDER.filter { it != "DateTimeOriginal" }.forEach { k ->
+                    OutlinedTextField(fields[k] ?: "", { fields[k] = it.replace("\n", " ").take(300) }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(EDIT_LABELS[k] ?: k) }, placeholder = { Text(stringResource(R.string.send_field_keep)) },
+                        keyboardOptions = if (k == "Rating") KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default)
+                }
+            }
+            Button(
+                onClick = {
+                    onSave(buildJsonObject {
+                        if (!setOne && shiftSec != null && shiftSec != 0L) put("shift_sec", shiftSec)
+                        if (stripGps) put("strip_gps", true)
+                        val set = fields.filterValues { it.isNotBlank() }.mapValues { it.value.trim() }.toMutableMap()
+                        if (setOne) set["DateTimeOriginal"] = setText.trim()
+                        if (set.isNotEmpty()) put("set", buildJsonObject { set.forEach { (k, v) -> put(k, v) } })
+                    })
+                },
+                enabled = canSave,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text(stringResource(R.string.edit_save)) }
+            if (existing.isNotEmpty()) {
+                OutlinedButton(onClick = { onSave(JsonObject(emptyMap())) }, Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.edit_clear))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
 // ---------------------------------------------------------------- 영상 재생 / 원본 보기
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -601,12 +892,20 @@ private fun VideoPlayer(repo: PiRepository, deviceId: String, item: MediaItem, m
 /** JPG 는 원본 파일, RAW 는 카메라가 넣어 둔 큰 미리보기. 두 손가락으로 확대, 두 번 눌러 원래대로. */
 @Composable
 private fun FullImage(repo: PiRepository, deviceId: String, item: MediaItem, onClose: () -> Unit) {
+    var sharp by remember(item.path) { mutableStateOf(false) }
     val img by produceState<Result<ImageBitmap?>?>(null, item.path) {
-        value = if (item.raw) {
+        // 먼저 Pi 가 바로 주는 중간 크기(카메라가 넣어 둔 사본)를 띄우고, 원본이 오면 바꾼다
+        ThumbCache.get("$deviceId/${item.path}/1280")?.let { value = Result.success(it) }
+            ?: repo.call { thumb(deviceId, item.path, 1280) }.getOrNull()?.let { b ->
+                withContext(Dispatchers.Default) { decodeLarge(b) }?.let { value = Result.success(it) }
+            }
+        val full = if (item.raw) {
             repo.call { thumb(deviceId, item.path, 2560) }
         } else {
             repo.call { original(deviceId, item.path) }
         }.map { bytes -> bytes?.let { withContext(Dispatchers.Default) { decodeLarge(it) } } }
+        if (full.getOrNull() != null || value == null) value = full
+        sharp = true
     }
     var scale by remember { mutableStateOf(1f) }
     var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -638,6 +937,15 @@ private fun FullImage(repo: PiRepository, deviceId: String, item: MediaItem, onC
             }
             IconButton(onClick = onClose, Modifier.align(Alignment.TopStart).padding(8.dp)) {
                 Icon(Icons.Filled.Close, stringResource(R.string.close), tint = Color.White)
+            }
+            if (img != null && !sharp) {
+                Row(Modifier.align(Alignment.BottomCenter).padding(24.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+                    Text(stringResource(R.string.gallery_full_loading, formatBytes(item.size)), Modifier.padding(start = 8.dp),
+                        color = Color.White, style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
     }

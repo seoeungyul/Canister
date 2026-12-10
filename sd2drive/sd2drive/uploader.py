@@ -18,7 +18,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import media, planner, preview
+import contextlib
+
+from . import exifedit, media, planner, preview
 from .backup_status import md5_file
 from .db import DB
 from .rclone import LogEvent, Rclone, RcloneError, classify_error
@@ -74,6 +76,21 @@ class Uploader:
         self.db = db
         self.rclone = rclone
         self.staging_root = Path(staging_root)
+        # 이번 작업의 EXIF 보정: 경로 → db.exif_edits 행 (지운 보정 포함), 그리고 계보 (JobManager 가 채운다)
+        self.edit_rows: dict[str, dict] = {}
+        self.edit_lineage: list[str] = []
+
+    def load_edits(self, lineage: list[str]) -> None:
+        self.edit_lineage = lineage
+        self.edit_rows = self.db.exif_edits(lineage)
+
+    def edit_row(self, f: dict) -> dict | None:
+        r = self.edit_rows.get(f["src_rel"])
+        return r if f["kind"] != PREVIEW and DB.exif_edit_valid(r, f["size"], f["mtime"]) else None
+
+    def active_edit(self, f: dict) -> dict | None:
+        r = self.edit_row(f)
+        return r["edit"] if r and r["edit"] else None
 
     # --- 1. 이름 충돌 ----------------------------------------------------------
     async def resolve_conflicts(self, job_id: str, root: str, device_id: str, lineage: list[str],
@@ -81,6 +98,7 @@ class Uploader:
                                 on_folder: Callable[[int, int], None] | None = None) -> dict:
         policy = settings["conflict_policy"]
         remote = settings["drive_remote"]
+        self.load_edits(lineage)
         loop = asyncio.get_running_loop()
         stats = {"exists": 0, "renamed": 0, "skipped": 0}
         dirs = self.db.job_file_dirs(job_id)
@@ -113,9 +131,26 @@ class Uploader:
                 if f["kind"] == PREVIEW:
                     return True         # 확인용 사본: 이름이 있으면 이미 올라간 것으로 본다
                 size, md5 = drive[name]
+                row = self.edit_row(f)
+                if row and row["edit"]:
+                    # 보정해서 올릴 파일: 같은 보정 결과가 이미 있을 때만 같다
+                    return bool(md5) and md5 == (row["result_md5"] or "")
                 if size != f["size"] or not md5:
                     return False
                 return (await card_md5(f)) == md5
+
+            async def replaceable(f: dict, name: str) -> bool:
+                """보정이 걸린(또는 걸렸던) 파일: Drive 의 같은 이름 파일이 이 카드 파일의 원본이나 예전 보정 결과면 덮어쓴다."""
+                row = self.edit_row(f)
+                if not row:
+                    return False
+                md5 = drive[name][1]
+                if not md5:
+                    return False
+                known = set(row["history"])
+                if row["edit"]:
+                    known.add(await card_md5(f))
+                return md5 in known
 
             for f in self.db.job_files_in_dir(job_id, d):
                 if f["status"] != "pending":
@@ -147,6 +182,9 @@ class Uploader:
                             break
                         if await identical(f, cand):
                             status, name = "exists", cand
+                            break
+                        if await replaceable(f, cand):
+                            name = cand                 # 보정 전(또는 예전 보정) 사본 → 교체
                             break
                         if policy == "rename":
                             continue
@@ -188,6 +226,23 @@ class Uploader:
             if link.is_symlink() or link.exists():
                 link.unlink()
             src = media.card_path(root, f["src_rel"])
+            edit = None if previews else self.active_edit(f)
+            if edit:
+                # 업로드 때 적용하는 EXIF 보정: 카드 파일 대신 고친 사본을 올린다
+                try:
+                    exifedit.apply_copy(src, str(link), edit)
+                except Exception as e:      # exiftool 실패 등: 이 파일만 실패로
+                    with contextlib.suppress(OSError):
+                        link.unlink()
+                    self.db.set_file(f["id"], status="failed", error=f"EXIF 보정 실패: {e}"[:500])
+                    continue
+                md5 = md5_file(str(link))
+                if md5:
+                    self.db.exif_edit_result(self.edit_lineage, f["src_rel"], md5, link.stat().st_size)
+                ids.append(f["id"])
+                if limit and len(ids) >= limit:
+                    break
+                continue
             if previews:
                 data = preview.extract(src)
                 if not data:
@@ -351,6 +406,8 @@ class Uploader:
             drive = {it["Name"]: (int(it.get("Size", -1)), it.get("md5")) for it in items}
             for f in files:
                 hit = drive.get(f["dest_name"])
+                if self.active_edit(f):
+                    continue            # 보정한 사본: Drive md5 는 카드 파일 md5 가 아니다
                 if hit and hit[0] == f["size"] and hit[1]:
                     # rclone 이 업로드 때 md5 를 비교했으므로 Drive 값 = 카드 파일 md5
                     self.db.md5_put(device_id, f["src_rel"], f["size"], f["mtime"], hit[1])

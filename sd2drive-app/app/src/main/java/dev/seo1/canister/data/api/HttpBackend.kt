@@ -119,6 +119,9 @@ class HttpBackend(
         call("GET", "devices/$deviceId/media/exif", query = mapOf("path" to path), slowCall = true)
     override suspend fun selectExport(deviceId: String, body: JsonObject): SelectStarted =
         call("POST", "devices/$deviceId/select-export", body, slowCall = true)
+    override suspend fun exifEdits(deviceId: String): ExifEdits = call("GET", "devices/$deviceId/exif-edits", slowCall = true)
+    override suspend fun setExifEdits(deviceId: String, body: JsonObject): ExifEditResult =
+        call("POST", "devices/$deviceId/exif-edits", body, slowCall = true)
 
     // 원본 스트리밍: 인증 헤더를 붙이는 클라이언트 (영상은 길게 읽으므로 읽기 제한을 넉넉히)
     private val media = client.newBuilder()

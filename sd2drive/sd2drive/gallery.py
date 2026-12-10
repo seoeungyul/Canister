@@ -97,6 +97,74 @@ def thumb_cache_path(cache_dir: Path, device_id: str, rel: str, st: os.stat_resu
     return cache_dir / key[:2] / f"{key}.jpg"
 
 
+def jpeg_preview(path: str) -> tuple[bytes, int] | None:
+    """JPEG 안에 카메라가 넣어 둔 작은 사본 (MPF 두 번째 이미지, 소니는 1616x1080) 과 본 이미지의 Orientation.
+    파일 앞 64KB 와 사본만 읽으므로 원본(10MB+)을 통째로 읽고 디코딩하는 것보다 열 배 이상 빠르다."""
+    import struct
+    try:
+        with open(path, "rb") as f:
+            head = f.read(65536)
+            if head[:2] != b"\xff\xd8":
+                return None
+            i, orient, mp = 2, 1, None
+            while i + 4 <= len(head) and head[i] == 0xFF:
+                marker = head[i + 1]
+                seg_len = struct.unpack(">H", head[i + 2:i + 4])[0]
+                body = head[i + 4:i + 2 + seg_len]
+                if marker == 0xE1 and body[:6] == b"Exif\x00\x00":
+                    orient = _tiff_orientation(body[6:])
+                elif marker == 0xE2 and body[:4] == b"MPF\x00":
+                    mp = (i + 8, body[4:])         # 오프셋 기준: MPF 의 TIFF 헤더 위치 (파일 안)
+                if marker in (0xDA, 0xD9):
+                    break
+                i += 2 + seg_len
+            if not mp:
+                return None
+            base, t = mp
+            e = "<" if t[:2] == b"II" else ">"
+            ifd = struct.unpack(e + "I", t[4:8])[0]
+            count = struct.unpack(e + "H", t[ifd:ifd + 2])[0]
+            entries_off = entries_n = None
+            for k in range(count):
+                tag, _typ, n, val = struct.unpack(e + "HHII", t[ifd + 2 + 12 * k:ifd + 14 + 12 * k])
+                if tag == 0xB002:
+                    entries_off, entries_n = val, n // 16
+            if entries_off is None:
+                return None
+            best = None
+            for k in range(1, entries_n):              # 0번은 본 이미지
+                _attr, size, off, _d1, _d2 = struct.unpack(e + "IIIHH", t[entries_off + 16 * k:entries_off + 16 * (k + 1)])
+                if off and 1024 < size < 8 << 20 and (best is None or size > best[0]):
+                    best = (size, base + off)
+            if not best:
+                return None
+            f.seek(best[1])
+            data = f.read(best[0])
+            return (data, orient) if data[:2] == b"\xff\xd8" else None
+    except (OSError, struct.error, IndexError):
+        return None
+
+
+def _tiff_orientation(t: bytes) -> int:
+    import struct
+    try:
+        e = "<" if t[:2] == b"II" else ">"
+        ifd = struct.unpack(e + "I", t[4:8])[0]
+        for k in range(struct.unpack(e + "H", t[ifd:ifd + 2])[0]):
+            p = ifd + 2 + 12 * k
+            if struct.unpack(e + "H", t[p:p + 2])[0] == 0x0112:
+                v = struct.unpack(e + "H", t[p + 8:p + 10])[0]
+                return v if 1 <= v <= 8 else 1
+    except struct.error:
+        pass
+    return 1
+
+
+_TRANSPOSE = {2: Image.Transpose.FLIP_LEFT_RIGHT, 3: Image.Transpose.ROTATE_180, 4: Image.Transpose.FLIP_TOP_BOTTOM,
+              5: Image.Transpose.TRANSPOSE, 6: Image.Transpose.ROTATE_270, 7: Image.Transpose.TRANSVERSE,
+              8: Image.Transpose.ROTATE_90}
+
+
 def make_thumb(path: str, size: int) -> bytes | None:
     """긴 변이 size 인 JPEG. 영상은 None (앱이 아이콘을 그린다)."""
     ext = os.path.splitext(path)[1].lower()
@@ -112,7 +180,16 @@ def make_thumb(path: str, size: int) -> bytes | None:
         if not path:
             return None
         ext = ".jpg"
-    if ext in preview.RAW_SUFFIXES:
+    orient = None
+    if ext in (".jpg", ".jpeg") and size <= 1280:
+        # 그리드·중간 크기: 카메라가 넣어 둔 작은 사본이 있으면 그것으로 (긴 변 1616 정도)
+        emb = jpeg_preview(path)
+        if emb and _jpeg_long_side(emb[0]) >= size:
+            path, orient = None, emb[1]
+            fp = io.BytesIO(emb[0])
+    if orient is not None:
+        pass
+    elif ext in preview.RAW_SUFFIXES:
         src = preview.extract(path)            # 카메라가 넣어 둔 미리보기 (현상하지 않음)
         if not src:
             return None
@@ -122,7 +199,10 @@ def make_thumb(path: str, size: int) -> bytes | None:
     try:
         with Image.open(fp) as im:
             im.draft("RGB", (size, size))      # JPEG 는 디코딩 단계에서 줄여서 빠르다
-            im = ImageOps.exif_transpose(im)
+            if orient is not None:
+                im = im.transpose(_TRANSPOSE[orient]) if orient in _TRANSPOSE else im
+            else:
+                im = ImageOps.exif_transpose(im)
             im = im.convert("RGB")
             im.thumbnail((size, size), Image.Resampling.BILINEAR)
             buf = io.BytesIO()
@@ -132,6 +212,14 @@ def make_thumb(path: str, size: int) -> bytes | None:
         return None
     finally:
         fp.close()
+
+
+def _jpeg_long_side(data: bytes) -> int:
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            return max(im.size)
+    except (OSError, ValueError):
+        return 0
 
 
 def thumb(cache_dir: Path, device_id: str, root: str, rel: str, size: int) -> bytes | None:

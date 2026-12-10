@@ -244,6 +244,109 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         _, bl = await self.api("GET", f"/sony-db/backups?device_id={new_id}", status=200)
         self.assertGreaterEqual(len(bl["backups"]), 3)       # 포맷 전 이력이 이어진다
 
+    async def test_delete_media(self):
+        self.settings.patch({"auto_start": False})
+        self.insert()
+        await self.wait_for("plan_ready")
+        await self.wait_idle()
+        D = "/devices/ABCD-1234"
+        # 아직 안 올린 파일: 알려 준다
+        _, prep = await self.api("POST", f"{D}/media/delete/prepare",
+                                 {"files": ["DCIM/101MSDCF/DSC00001.JPG"]}, status=200)
+        self.assertTrue(prep["allowed"], prep)
+        self.assertEqual((prep["delete_count"], prep["delete_not_uploaded"]), (1, 1))
+        self.assertTrue(any("올린 기록이 없어요" in n for n in prep["notes"]), prep["notes"])
+        # 카메라 관리 파일·카드 밖 경로는 거부
+        await self.api("POST", f"{D}/media/delete/prepare", {"files": ["PRIVATE/M4ROOT/STATUS.BIN"]}, status=400)
+        await self.api("POST", f"{D}/media/delete/prepare", {"files": ["../x"]}, status=400)
+        await self.api("POST", f"{D}/media/delete", {"confirm_token": prep["confirm_token"]}, status=202)
+        done = await self.wait_for("card_tool_finished")
+        self.assertTrue(done["ok"], done)
+        self.assertEqual((done["action"], done["result"]["deleted"]), ("delete_media", 1))
+        self.assertFalse((self.card / "DCIM/101MSDCF/DSC00001.JPG").exists())
+        self.assertTrue((self.card / "DCIM/100MSDCF/DSC00001.JPG").exists())
+        await self.wait_idle()
+        _, lst = await self.api("GET", f"{D}/media", status=200)
+        self.assertNotIn("DCIM/101MSDCF/DSC00001.JPG", {i["path"] for i in lst["items"]})
+
+    async def test_exif_edits_at_upload(self):
+        from sd2drive import gallery
+        if not gallery.exiftool_binary():
+            self.skipTest("exiftool 이 없음")
+        self.settings.patch({"auto_start": False})
+        self.insert()
+        await self.wait_for("plan_ready")
+        await self.wait_idle()
+        D = "/devices/ABCD-1234"
+        rel = "DCIM/100MSDCF/DSC00001.JPG"
+        cam = "SONY ILCE-7M2"
+        card_file = self.card / rel
+        before = card_file.read_bytes()
+
+        async def run_job():
+            await self.api("POST", "/jobs", {"device_id": "ABCD-1234"}, status=202)
+            job = await self.wait_for("job_finished")
+            self.assertEqual(job["status"], "done", job)
+            await self.wait_idle()
+            return job
+
+        async def dto(path):
+            out = await gallery.read_exif(str(path))
+            return {t["name"]: t["value"] for g in out["groups"] for t in g["tags"]}.get("DateTimeOriginal")
+
+        await run_job()
+        self.assertTrue(self.drive_file(f"2026/12/{cam}/DSC00001.JPG").exists())
+
+        # 잘못된 보정·사진 아닌 파일은 거부
+        _, e = await self.api("POST", f"{D}/exif-edits", {"files": [rel], "exif": {"set": {"Make": "x"}}})
+        self.assertEqual(e["error"]["code"], "bad_edit")
+        await self.api("POST", f"{D}/exif-edits", {"files": ["PRIVATE/M4ROOT/CLIP/C0001.MP4"],
+                                                   "exif": {"shift_sec": 60}}, status=400)
+
+        # 1) 날짜를 통째로 바꾼다 → 고친 날짜 폴더로 올리고 예전 사본은 지운다. 카드는 그대로
+        await self.api("POST", f"{D}/exif-edits",
+                       {"files": [rel], "exif": {"set": {"DateTimeOriginal": "2025:05:05 12:00:00"}}}, status=200)
+        _, lst = await self.api("GET", f"{D}/exif-edits", status=200)
+        self.assertEqual([i["path"] for i in lst["items"]], [rel])
+        _, ml = await self.api("GET", f"{D}/media", status=200)
+        taken = {i["path"]: i.get("taken") for i in ml["items"]}
+        self.assertEqual(taken[rel], "2025-05-05T12:00:00")                  # 갤러리 날짜도 고친 시각으로
+        self.assertEqual(taken["DCIM/100MSDCF/DSC00001.ARW"], "2026-12-01T10:00:00")
+        await run_job()
+        self.assertEqual(card_file.read_bytes(), before)
+        new = self.drive_file(f"2025/05/{cam}/DSC00001.JPG")
+        self.assertTrue(new.exists())
+        self.assertEqual(await dto(new), "2025:05:05 12:00:00")
+        self.assertFalse(self.drive_file(f"2026/12/{cam}/DSC00001.JPG").exists())
+        self.assertTrue(self.drive_file(f"2026/12/{cam}/DSC00001.ARW").exists())     # 보정 안 한 RAW 는 그대로
+
+        # 백업 상태: 보정해 올린 사본도 백업으로 친다
+        await self.api("POST", f"{D}/backup-status/refresh", status=202)
+        bs = await self.wait_for("backup_status", lambda d: not d.get("running"))
+        self.assertNotIn(rel, bs["result"]["missing_sample"], bs)
+        self.assertEqual(bs["result"]["missing_sample"], ["notes.txt"], bs)
+        await self.wait_idle()
+
+        # 다시 올려도 그대로 (이름 _1 이 생기지 않음)
+        await run_job()
+        self.assertFalse(self.drive_file(f"2025/05/{cam}/DSC00001_1.JPG").exists())
+
+        # 2) 보정을 바꾸면 (+1시간) 다시 옮긴다
+        await self.api("POST", f"{D}/exif-edits", {"files": [rel], "exif": {"shift_sec": 3600}}, status=200)
+        await run_job()
+        moved = self.drive_file(f"2026/12/{cam}/DSC00001.JPG")
+        self.assertEqual(await dto(moved), "2026:12:01 11:00:00")
+        self.assertFalse(new.exists())
+        self.assertFalse(self.drive_file(f"2026/12/{cam}/DSC00001_1.JPG").exists())
+
+        # 3) 보정을 지우면 원본으로 되돌린다 (같은 이름을 덮어씀)
+        await self.api("POST", f"{D}/exif-edits", {"files": [rel], "exif": {}}, status=200)
+        _, lst = await self.api("GET", f"{D}/exif-edits", status=200)
+        self.assertEqual(lst["items"], [])
+        await run_job()
+        self.assertEqual(moved.read_bytes(), before)
+        self.assertFalse(self.drive_file(f"2026/12/{cam}/DSC00001_1.JPG").exists())
+
     async def test_gallery_and_select(self):
         import shutil as _sh
         from sd2drive import gallery

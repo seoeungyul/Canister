@@ -125,6 +125,10 @@ class Api:
         r.add_get(f"{P}/devices/{{id}}/media", self.media_list)
         r.add_get(f"{P}/devices/{{id}}/media/thumb", self.media_thumb)
         r.add_get(f"{P}/devices/{{id}}/media/exif", self.media_exif)
+        r.add_get(f"{P}/devices/{{id}}/exif-edits", self.exif_edits_get)
+        r.add_post(f"{P}/devices/{{id}}/exif-edits", self.exif_edits_post)
+        r.add_post(f"{P}/devices/{{id}}/media/delete/prepare", self.prep("delete_media"))
+        r.add_post(f"{P}/devices/{{id}}/media/delete", self.conf("delete_media"))
         r.add_get(f"{P}/devices/{{id}}/media/file", self.media_file)
         r.add_post(f"{P}/devices/{{id}}/select-export", self.select_export)
 
@@ -219,13 +223,22 @@ class Api:
     async def bs_refresh(self, request):
         return _json(self.m.refresh_backup_status(request.match_info["id"]), 202)
 
+    async def exif_edits_get(self, request: web.Request) -> web.Response:
+        return _json(await self.m.exif_edits_list(request.match_info["id"]))
+
+    async def exif_edits_post(self, request: web.Request) -> web.Response:
+        return _json(await self.m.exif_edits_set(request.match_info["id"], await _body(request)))
+
     async def media_list(self, request: web.Request) -> web.Response:
         return _json(await self.m.gallery_list(request.match_info["id"]))
 
     async def media_thumb(self, request: web.Request) -> web.Response:
         rel = request.query.get("path", "")
         size = _int_q(request, "size", 240, 64, 4096)
-        data = await self.m.gallery_thumb(request.match_info["id"], rel, size)
+        def gone() -> bool:      # 앱이 스크롤하며 취소한 요청은 만들지 않는다 (aiohttp 는 핸들러를 취소하지 않음)
+            t = request.transport
+            return t is None or t.is_closing()
+        data = await self.m.gallery_thumb(request.match_info["id"], rel, size, gone)
         if data is None:
             return _json({"error": {"code": "no_thumb", "message": "썸네일을 만들 수 없는 파일입니다."}}, 404)
         return web.Response(body=data, content_type="image/jpeg",

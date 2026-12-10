@@ -325,6 +325,7 @@ data class Prepare(
     val format: FormatInfo? = null,
     val delete_count: Int? = null,
     val delete_bytes: Long? = null,
+    val delete_not_uploaded: Int? = null,
     val media_types: List<String> = emptyList(),
     val delete_groups: List<String> = emptyList(),
     val backup: SonyBackup? = null,
@@ -498,10 +499,21 @@ data class MediaItem(
     val size: Long = 0,
     val mtime: Double = 0.0,
     val raw: Boolean = false,
+    /** 촬영 시각 (카메라 시계 그대로, 보정 반영). 모르면 null → mtime 으로 */
+    val taken: String? = null,
 )
 
 @Serializable
 data class MediaList(val device_id: String = "", val total: Int = 0, val items: List<MediaItem> = emptyList())
+
+@Serializable
+data class ExifEditItem(val path: String = "", val edit: JsonObject = JsonObject(emptyMap()), val uploaded: Boolean = false)
+
+@Serializable
+data class ExifEdits(val device_id: String = "", val items: List<ExifEditItem> = emptyList())
+
+@Serializable
+data class ExifEditResult(val device_id: String = "", val files: Int = 0, val edit: JsonObject? = null)
 
 @Serializable
 data class ExifSummary(val key: String = "", val label: String = "", val value: String = "")
